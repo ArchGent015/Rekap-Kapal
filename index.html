@@ -314,8 +314,85 @@
             .avoid-break { page-break-inside: avoid; break-inside: avoid; }
         }
     </style>
+    <!-- Firebase v10 Compat SDK (Cloud Auth & Firestore Real-Time) -->
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 </head>
 <body class="min-h-screen flex overflow-x-hidden">
+
+    <!-- Layar Login & Daftar Akun Cloud (Tampil otomatis jika Firebase sudah dikonfigurasi) -->
+    <div id="auth-screen" class="fixed inset-0 z-[100] hidden items-center justify-center bg-gradient-to-br from-[#035e8b] via-[#06496d] to-[#0c3c5a] p-4 no-print overflow-y-auto">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 sm:p-8 animate-modal my-auto">
+            <div class="flex flex-col items-center text-center mb-5">
+                <div class="w-14 h-14 rounded-full mb-3 flex items-center justify-center shadow-md" style="background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%);">
+                    <svg width="56" height="56" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#ffffff"/>
+                        <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#ffffff"/>
+                        <circle cx="67" cy="27" r="4.2" fill="#ffffff"/>
+                    </svg>
+                </div>
+                <h2 class="text-base font-bold text-slate-900">Marindo Citra Bahari</h2>
+                <p id="auth-subtitle" class="text-[12px] text-slate-500 mt-0.5">Masuk ke Sistem Keuangan Armada (Cloud)</p>
+            </div>
+
+            <!-- Tab Masuk / Daftar Akun -->
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200 mb-5 text-[12.5px] font-semibold">
+                <button id="auth-tab-login" type="button" onclick="switchAuthMode('login')" class="py-2 rounded-lg bg-white text-[#055178] shadow-sm transition">Masuk</button>
+                <button id="auth-tab-register" type="button" onclick="switchAuthMode('register')" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">Daftar Akun</button>
+            </div>
+
+            <!-- Form Masuk -->
+            <form id="auth-login-form" onsubmit="handleFirebaseLogin(event)" class="space-y-3.5 text-[13px]">
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Email</label>
+                    <input type="email" name="email" required autocomplete="email" placeholder="nama@marindo.id" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Kata Sandi</label>
+                    <div class="relative">
+                        <input id="auth-password-input" type="password" name="password" required autocomplete="current-password" placeholder="Masukkan kata sandi" class="w-full px-3.5 py-2.5 pr-16 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                        <button type="button" onclick="toggleAuthPassword('auth-password-input', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800">Lihat</button>
+                    </div>
+                </div>
+                <div id="auth-error-msg" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[12px] text-rose-700"></div>
+                <button id="auth-submit-btn" type="submit" class="w-full py-2.5 rounded-xl bg-[#055178] hover:bg-ocean-700 text-white font-semibold shadow-sm transition">Masuk ke Aplikasi</button>
+            </form>
+
+            <!-- Form Daftar Akun Baru -->
+            <form id="auth-register-form" onsubmit="handleFirebaseRegister(event)" class="hidden space-y-3 text-[13px]">
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Nama Lengkap</label>
+                    <input type="text" name="fullName" required placeholder="Contoh: ArchGent / Syachrul" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Email</label>
+                    <input type="email" name="email" required autocomplete="email" placeholder="archgent@marindo.id" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Kata Sandi</label>
+                    <div class="relative">
+                        <input id="auth-reg-password" type="password" name="password" required minlength="6" autocomplete="new-password" placeholder="Minimal 6 karakter" class="w-full px-3.5 py-2 pr-16 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                        <button type="button" onclick="toggleAuthPassword('auth-reg-password', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800">Lihat</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Ulangi Kata Sandi</label>
+                    <input type="password" name="confirmPassword" required minlength="6" autocomplete="new-password" placeholder="Ketik ulang kata sandi" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Kode Keamanan Koperasi</label>
+                    <div class="relative">
+                        <input id="auth-reg-code" type="password" name="securityCode" required autocomplete="off" placeholder="Masukkan kode keamanan pendaftaran" class="w-full px-3.5 py-2 pr-16 rounded-xl border border-slate-300 focus:outline-none focus:border-ocean-600 focus:ring-2 focus:ring-sky-100">
+                        <button type="button" onclick="toggleAuthPassword('auth-reg-code', this)" class="absolute right-3 top-1/2 -translate-y-1/2 text-[11.5px] font-semibold text-slate-500 hover:text-slate-800">Lihat</button>
+                    </div>
+                </div>
+                <div id="auth-reg-error-msg" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[12px] text-rose-700"></div>
+                <button id="auth-reg-submit-btn" type="submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-sm transition">Buat Akun Baru</button>
+                <p class="text-[11px] text-slate-500 text-center">Diperlukan <b>Kode Keamanan</b> dari pengurus koperasi untuk mendaftar akun dengan akses edit.</p>
+            </form>
+        </div>
+    </div>
 
     <!-- Overlay Mobile -->
     <div id="mobile-overlay" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden no-print"></div>
@@ -393,6 +470,7 @@
                     <p id="page-subtitle" class="text-[11.5px] text-slate-500 truncate hidden sm:block">Ringkasan kinerja keuangan armada</p>
                 </div>
             </div>
+            <div id="topbar-cloud-area" class="flex items-center gap-2 shrink-0"></div>
         </header>
 
         <!-- Area Render Halaman -->
@@ -631,9 +709,330 @@
             return JSON.parse(JSON.stringify(DEFAULT_DB));
         }
 
+        /* =========================================================================
+         * 2B. KONFIGURASI FIREBASE (CLOUD & MULTI-USER)
+         * Ganti nilai di bawah dengan firebaseConfig dari Firebase Console Anda.
+         * Selama masih berisi 'ISI_API_KEY_ANDA', aplikasi otomatis berjalan di Mode Lokal.
+         * ========================================================================= */
+        const FIREBASE_CONFIG = {
+            apiKey: 'AIzaSyA4N0eec8YBLT5U-dVdhediLgKq8OoliVI',
+            authDomain: 'rekap-kapal.firebaseapp.com',
+            projectId: 'rekap-kapal',
+            storageBucket: 'rekap-kapal.firebasestorage.app',
+            messagingSenderId: '319560180537',
+            appId: '1:319560180537:web:85b2ff08008865982afee8',
+            measurementId: 'G-G8Q2X799H2'
+        };
+
+        const cloudState = {
+            configured: !String(FIREBASE_CONFIG.apiKey || '').startsWith('ISI_') && !!FIREBASE_CONFIG.projectId && !String(FIREBASE_CONFIG.projectId).startsWith('ISI_'),
+            initialized: false,
+            user: null,
+            role: 'admin',      // 'admin' | 'operator' | 'viewer'
+            assignedBoatId: '', // Opsional untuk akun viewer/nahkoda
+            syncStatus: 'local', // 'local' | 'synced' | 'saving' | 'error'
+            unsubscribers: [],
+            saveTimer: null
+        };
+
+        let fbAuth = null;
+        let fbDb = null;
+
+        function canEditData() {
+            if (!cloudState.configured) return true;
+            return cloudState.role === 'admin' || cloudState.role === 'operator';
+        }
+        function isAdminUser() {
+            if (!cloudState.configured) return true;
+            return cloudState.role === 'admin';
+        }
+
+        function updateTopbarCloudUI() {
+            const area = document.getElementById('topbar-cloud-area');
+            if (!area) return;
+            if (!cloudState.configured) {
+                area.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-600" title="Isi FIREBASE_CONFIG di dalam kapal.html untuk mengaktifkan cloud & multi-user"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Mode Lokal</span>`;
+                return;
+            }
+            const dotMap = { synced: 'bg-emerald-500', saving: 'bg-amber-400 animate-pulse', error: 'bg-rose-500', local: 'bg-slate-400' };
+            const labelMap = { synced: 'Cloud Aktif', saving: 'Menyimpan...', error: 'Gagal Sinkron', local: 'Offline' };
+            const roleLabel = { admin: 'Admin', operator: 'Bendahara', viewer: 'Viewer' }[cloudState.role] || cloudState.role;
+            const roleCls = { admin: 'bg-sky-50 text-[#055178] border-sky-200', operator: 'bg-emerald-50 text-emerald-700 border-emerald-200', viewer: 'bg-slate-100 text-slate-700 border-slate-200' }[cloudState.role] || 'bg-slate-100 text-slate-700 border-slate-200';
+            area.innerHTML = `
+                <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-600">
+                    <span class="w-2 h-2 rounded-full ${dotMap[cloudState.syncStatus] || 'bg-slate-400'}"></span>${labelMap[cloudState.syncStatus] || 'Cloud'}
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${roleCls}">${esc(roleLabel)}</span>
+                ${cloudState.user ? `<button onclick="handleFirebaseLogout()" title="${esc(cloudState.user.email || '')}" class="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-[11.5px] font-semibold text-slate-700 transition">Keluar</button>` : ''}
+            `;
+        }
+
         function saveDB() {
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); }
             catch (e) { console.warn('Gagal menyimpan ke penyimpanan lokal:', e); }
+
+            if (!cloudState.configured || !fbDb || !cloudState.user) return;
+            if (!canEditData()) {
+                showToast('Akun Anda berstatus Viewer (hanya baca).', 'warning');
+                return;
+            }
+            cloudState.syncStatus = 'saving';
+            updateTopbarCloudUI();
+            clearTimeout(cloudState.saveTimer);
+            cloudState.saveTimer = setTimeout(async () => {
+                try {
+                    const col = fbDb.collection('koperasi');
+                    const batch = fbDb.batch();
+                    const ts = firebase.firestore.FieldValue.serverTimestamp();
+                    const uid = cloudState.user.uid;
+                    if (isAdminUser()) {
+                        batch.set(col.doc('settings'), { data: db.settings, updatedAt: ts, updatedBy: uid });
+                        batch.set(col.doc('boats'), { data: db.boats, updatedAt: ts, updatedBy: uid });
+                        batch.set(col.doc('books'), { data: db.books, updatedAt: ts, updatedBy: uid });
+                    }
+                    batch.set(col.doc('trips'), { data: db.trips, updatedAt: ts, updatedBy: uid });
+                    batch.set(col.doc('cashbook'), { data: db.cashbook || [], updatedAt: ts, updatedBy: uid });
+                    await batch.commit();
+                    cloudState.syncStatus = 'synced';
+                } catch (err) {
+                    console.error('Gagal sinkron ke Firestore:', err);
+                    cloudState.syncStatus = 'error';
+                    showToast('Gagal menyimpan ke cloud Firestore.', 'error');
+                }
+                updateTopbarCloudUI();
+            }, 350);
+        }
+
+        function toggleAuthPassword(inputId = 'auth-password-input', btn = null) {
+            const inp = document.getElementById(inputId);
+            if (!inp) return;
+            const show = inp.type === 'password';
+            inp.type = show ? 'text' : 'password';
+            if (btn) btn.textContent = show ? 'Tutup' : 'Lihat';
+        }
+
+        function switchAuthMode(mode) {
+            const loginForm = document.getElementById('auth-login-form');
+            const regForm = document.getElementById('auth-register-form');
+            const tabLogin = document.getElementById('auth-tab-login');
+            const tabReg = document.getElementById('auth-tab-register');
+            const subtitle = document.getElementById('auth-subtitle');
+            const err1 = document.getElementById('auth-error-msg');
+            const err2 = document.getElementById('auth-reg-error-msg');
+            if (err1) err1.classList.add('hidden');
+            if (err2) err2.classList.add('hidden');
+
+            if (mode === 'register') {
+                loginForm?.classList.add('hidden');
+                regForm?.classList.remove('hidden');
+                if (tabReg) tabReg.className = 'py-2 rounded-lg bg-white text-[#055178] shadow-sm transition';
+                if (tabLogin) tabLogin.className = 'py-2 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                if (subtitle) subtitle.textContent = 'Buat akun baru untuk mengakses sistem armada';
+            } else {
+                regForm?.classList.add('hidden');
+                loginForm?.classList.remove('hidden');
+                if (tabLogin) tabLogin.className = 'py-2 rounded-lg bg-white text-[#055178] shadow-sm transition';
+                if (tabReg) tabReg.className = 'py-2 rounded-lg text-slate-600 hover:text-slate-900 transition';
+                if (subtitle) subtitle.textContent = 'Masuk ke Sistem Keuangan Armada (Cloud)';
+            }
+        }
+
+        async function handleFirebaseRegister(ev) {
+            ev.preventDefault();
+            if (!fbAuth || !fbDb) return;
+            const fd = new FormData(ev.target);
+            const fullName = String(fd.get('fullName') || '').trim();
+            const email = String(fd.get('email') || '').trim();
+            const password = String(fd.get('password') || '');
+            const confirmPassword = String(fd.get('confirmPassword') || '');
+            const securityCode = String(fd.get('securityCode') || '').trim();
+            const errEl = document.getElementById('auth-reg-error-msg');
+            const btn = document.getElementById('auth-reg-submit-btn');
+            if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+
+            if (password.length < 6) {
+                if (errEl) { errEl.textContent = 'Kata sandi minimal 6 karakter.'; errEl.classList.remove('hidden'); }
+                return;
+            }
+            if (password !== confirmPassword) {
+                if (errEl) { errEl.textContent = 'Konfirmasi kata sandi tidak sama.'; errEl.classList.remove('hidden'); }
+                return;
+            }
+            if (securityCode !== 'Marindo888_') {
+                if (errEl) { errEl.textContent = 'Kode keamanan pendaftaran salah.'; errEl.classList.remove('hidden'); }
+                return;
+            }
+
+            if (btn) { btn.disabled = true; btn.textContent = 'Mendaftarkan akun...'; }
+            try {
+                const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
+                const user = cred.user;
+                if (user) {
+                    try { await user.updateProfile({ displayName: fullName }); } catch (e) {}
+                    await fbDb.collection('users').doc(user.uid).set({
+                        name: fullName,
+                        email,
+                        role: 'admin',
+                        inviteCode: securityCode,
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    cloudState.role = 'admin';
+                }
+                ev.target.reset();
+                showToast('Akun berhasil dibuat dengan akses edit penuh!', 'success');
+            } catch (err) {
+                const msg = err.code === 'auth/email-already-in-use'
+                    ? 'Email tersebut sudah terdaftar. Silakan pindah ke tab Masuk.'
+                    : err.code === 'auth/weak-password'
+                    ? 'Kata sandi terlalu lemah (minimal 6 karakter).'
+                    : err.code === 'auth/invalid-email'
+                    ? 'Format email tidak valid.'
+                    : 'Gagal mendaftar: ' + (err.message || err.code);
+                if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = 'Buat Akun Baru'; }
+            }
+        }
+
+        async function handleFirebaseLogin(ev) {
+            ev.preventDefault();
+            if (!fbAuth) return;
+            const fd = new FormData(ev.target);
+            const email = String(fd.get('email') || '').trim();
+            const password = String(fd.get('password') || '');
+            const errEl = document.getElementById('auth-error-msg');
+            const btn = document.getElementById('auth-submit-btn');
+            if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+            if (btn) { btn.disabled = true; btn.textContent = 'Memeriksa akun...'; }
+            try {
+                await fbAuth.signInWithEmailAndPassword(email, password);
+            } catch (err) {
+                const msg = err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found'
+                    ? 'Email atau kata sandi salah.'
+                    : err.code === 'auth/too-many-requests'
+                    ? 'Terlalu banyak percobaan gagal. Coba beberapa saat lagi.'
+                    : 'Gagal masuk: ' + (err.message || err.code);
+                if (errEl) { errEl.textContent = msg; errEl.classList.remove('hidden'); }
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = 'Masuk ke Aplikasi'; }
+            }
+        }
+
+        async function handleFirebaseLogout() {
+            if (!fbAuth) return;
+            cloudState.unsubscribers.forEach(fn => { try { fn(); } catch (e) {} });
+            cloudState.unsubscribers = [];
+            await fbAuth.signOut();
+            showToast('Anda telah keluar dari akun.', 'info');
+        }
+
+        function showAuthScreen(show) {
+            const el = document.getElementById('auth-screen');
+            if (!el) return;
+            if (show) { el.classList.remove('hidden'); el.classList.add('flex'); }
+            else { el.classList.add('hidden'); el.classList.remove('flex'); }
+        }
+
+        function startFirestoreListeners() {
+            cloudState.unsubscribers.forEach(fn => { try { fn(); } catch (e) {} });
+            cloudState.unsubscribers = [];
+            const col = fbDb.collection('koperasi');
+            const sections = ['settings', 'boats', 'trips', 'books', 'cashbook'];
+            sections.forEach(key => {
+                const unsub = col.doc(key).onSnapshot(snap => {
+                    if (snap.exists && snap.data() && snap.data().data !== undefined) {
+                        db[key] = snap.data().data;
+                        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) {}
+                        cloudState.syncStatus = 'synced';
+                        updateTopbarCloudUI();
+                        renderApp();
+                    }
+                }, err => {
+                    console.warn(`Firestore listener ${key} error:`, err);
+                    cloudState.syncStatus = 'error';
+                    updateTopbarCloudUI();
+                });
+                cloudState.unsubscribers.push(unsub);
+            });
+        }
+
+        async function uploadLocalDataToCloud() {
+            if (!cloudState.configured || !fbDb || !isAdminUser()) {
+                showToast('Hanya Admin yang dapat mengunggah data awal ke cloud.', 'warning');
+                return;
+            }
+            confirmDialog({
+                title: 'Unggah Data Lokal ke Firebase?',
+                message: 'Seluruh data saat ini (pengaturan, kapal, trip, tutup buku, dan buku kas) akan disalin ke cloud Firestore dan menimpa data cloud yang ada.',
+                confirmLabel: 'Ya, Unggah ke Cloud',
+                onConfirm: async () => {
+                    try {
+                        const col = fbDb.collection('koperasi');
+                        const batch = fbDb.batch();
+                        const ts = firebase.firestore.FieldValue.serverTimestamp();
+                        const uid = cloudState.user.uid;
+                        ['settings', 'boats', 'trips', 'books', 'cashbook'].forEach(key => {
+                            batch.set(col.doc(key), { data: db[key] || (key === 'settings' ? {} : []), updatedAt: ts, updatedBy: uid });
+                        });
+                        await batch.commit();
+                        cloudState.syncStatus = 'synced';
+                        updateTopbarCloudUI();
+                        showToast('Data berhasil diunggah ke cloud Firestore!', 'success');
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Gagal mengunggah ke cloud: ' + (err.message || ''), 'error');
+                    }
+                }
+            });
+        }
+
+        function initFirebaseCloud() {
+            updateTopbarCloudUI();
+            if (!cloudState.configured) return;
+            if (typeof firebase === 'undefined') {
+                showToast('SDK Firebase gagal dimuat. Periksa koneksi internet.', 'warning');
+                return;
+            }
+            try {
+                if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+                fbAuth = firebase.auth();
+                fbDb = firebase.firestore();
+                cloudState.initialized = true;
+            } catch (err) {
+                console.error('Firebase init error:', err);
+                showToast('Konfigurasi Firebase tidak valid.', 'error');
+                return;
+            }
+
+            fbAuth.onAuthStateChanged(async user => {
+                cloudState.user = user || null;
+                if (!user) {
+                    cloudState.unsubscribers.forEach(fn => { try { fn(); } catch (e) {} });
+                    cloudState.unsubscribers = [];
+                    showAuthScreen(true);
+                    updateTopbarCloudUI();
+                    return;
+                }
+                showAuthScreen(false);
+                // Ambil role dari koleksi users/{uid}
+                try {
+                    const userDoc = await fbDb.collection('users').doc(user.uid).get();
+                    if (userDoc.exists) {
+                        const uData = userDoc.data() || {};
+                        cloudState.role = uData.role || 'viewer';
+                        cloudState.assignedBoatId = uData.boatId || '';
+                    } else {
+                        cloudState.role = 'viewer';
+                        cloudState.assignedBoatId = '';
+                    }
+                } catch (e) {
+                    cloudState.role = 'viewer';
+                }
+                cloudState.syncStatus = 'synced';
+                updateTopbarCloudUI();
+                startFirestoreListeners();
+                renderApp();
+            });
         }
 
         let db = loadDB();
@@ -3172,6 +3571,9 @@
                             Pulihkan Backup (JSON)
                             <input type="file" accept=".json" onchange="importBackupJSON(event)" class="hidden">
                         </label>
+                        ${cloudState.configured && isAdminUser() ? `
+                        <button onclick="uploadLocalDataToCloud()" class="w-full py-2.5 rounded-lg bg-[#055178] hover:bg-ocean-700 text-white font-semibold">Unggah Data ke Cloud (Firestore)</button>
+                        ` : ''}
                         <div class="pt-3 border-t border-slate-100">
                             <button onclick="confirmResetDemoData()" class="w-full py-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold">Reset ke Data Contoh</button>
                         </div>
@@ -3439,6 +3841,7 @@
         window.addEventListener('beforeprint', updatePrintFooter);
         window.onload = function () {
             renderApp();
+            initFirebaseCloud();
         };
     </script>
 </body>
