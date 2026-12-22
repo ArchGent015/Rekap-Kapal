@@ -1668,13 +1668,13 @@
                 const abkPayout = Math.max(0, abkBalanceRaw);
                 const carryOutKasbon = abkBalanceRaw < 0 ? Math.abs(abkBalanceRaw) : 0;
 
-                // Dana Maintenance bertanda (boleh minus) & defisit terbawa ke Tutup Buku berikutnya
-                const carryInMaint = carryMaintByGroup[groupKey] || 0;
-                const maintBalance = maintShare - totalMaintCost - carryInMaint;
-                const carryOutMaint = maintBalance < 0 ? Math.abs(maintBalance) : 0;
+                // Dana Maintenance bertanda (boleh minus) — tidak terbawa ke trip/Tutup Buku berikutnya
+                const carryInMaint = 0;
+                const maintBalance = maintShare - totalMaintCost;
+                const carryOutMaint = 0;
 
                 carryByGroup[groupKey] = carryOutDeficit;
-                carryMaintByGroup[groupKey] = carryOutMaint;
+                carryMaintByGroup[groupKey] = 0;
                 carryKasbonByGroup[groupKey] = carryOutKasbon;
 
                 bookCalcMap[book.id] = {
@@ -1707,11 +1707,11 @@
             });
 
             const nextCarryByGroup = { ...carryByGroup };
-            const nextMaintCarryByGroup = { ...carryMaintByGroup };
+            const nextMaintCarryByGroup = {};
             const nextKasbonCarryByGroup = { ...carryKasbonByGroup };
             (db.boats || []).forEach(b => {
                 if (!(b.id in nextCarryByGroup)) nextCarryByGroup[b.id] = Math.max(0, Number(b.initialDeficit) || 0);
-                if (!(b.id in nextMaintCarryByGroup)) nextMaintCarryByGroup[b.id] = Math.max(0, Number(b.initialMaintDeficit) || 0);
+                nextMaintCarryByGroup[b.id] = 0;
                 if (!(b.id in nextKasbonCarryByGroup)) nextKasbonCarryByGroup[b.id] = Math.max(0, Number(b.initialKasbon) || 0);
             });
             if (!('MULTI' in nextCarryByGroup)) nextCarryByGroup.MULTI = 0;
@@ -1736,9 +1736,8 @@
 
                 // Tutup buku milik kapal ini (kronologis)
                 const boatBooks = Object.values(bookCalcMap).filter(bc => bc.groupKey === boat.id);
-                const initialMaintDef = Math.max(0, Number(boat.initialMaintDeficit) || 0);
                 let abk = boatBooks.reduce((a, bc) => a + bc.abkPayout, 0);
-                let maint = boatBooks.reduce((a, bc) => a + (bc.maintShare - bc.totalMaintCost), 0) - initialMaintDef;
+                let maint = boatBooks.reduce((a, bc) => a + (bc.maintShare - bc.totalMaintCost), 0);
                 let coop = boatBooks.reduce((a, bc) => a + bc.coopShare, 0);
                 let activeDeficit = nextCarryByGroup[boat.id] || 0;
 
@@ -3105,7 +3104,7 @@
                     <div class="mcb-card p-4 border-l-4 ${balance < 0 ? 'border-l-rose-600 bg-rose-50/40' : 'border-l-amber-500'}">
                         <div class="text-[11px] font-semibold uppercase text-slate-500">Saldo Dana Maintenance</div>
                         <div class="text-lg font-bold mt-1 tabular-nums ${balance < 0 ? 'text-rose-700' : 'text-amber-700'}">${formatRp(balance)}</div>
-                        ${balance < 0 ? `<div class="text-[10.5px] font-semibold text-rose-600 mt-0.5">Defisit terbawa ke Tutup Buku berikutnya</div>` : ''}
+                        ${balance < 0 ? `<div class="text-[10.5px] font-semibold text-rose-600 mt-0.5">Saldo minus (tidak terbawa ke trip berikutnya)</div>` : ''}
                     </div>
                 </div>
 
@@ -5666,7 +5665,7 @@
                 rekapitulasi: ['Rekapitulasi Keuangan', 'Ringkasan gabungan penjualan, biaya, carry-over, dan bagi hasil per kapal maupun per bulan'],
                 'tutup-buku': ['Tutup Buku Periode', 'Rekapitulasi multi-trip, bagi hasil akhir, dan arsip laporan resmi'],
                 'buku-kas': ['Buku Kas Umum Koperasi', 'Catat pemasukan hak koperasi & pengeluaran operasional kantor'],
-                'kas-maintenance': ['Buku Kas Dana Maintenance', 'Pemasukan jatah maintenance, pengeluaran servis/alat, & saldo minus terbawa'],
+                'kas-maintenance': ['Buku Kas Dana Maintenance', 'Pemasukan jatah maintenance & pengeluaran servis/alat (tanpa terbawa ke periode berikutnya)'],
                 kasbon: ['Kasbon ABK & Nahkoda', 'Pencatatan pinjaman, pelunasan, & rekap otomatis kasbon dari seluruh trip maupun mandiri'],
                 'master-kapal': ['Master Data Kapal', 'Tambah unit kapal baru, edit profil, kapasitas, nahkoda, dan saldo awal migrasi'],
                 pengaturan: ['Pengaturan Koperasi', 'Atur persentase bagi hasil, identitas laporan, dan kebijakan akuntansi']
