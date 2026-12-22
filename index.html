@@ -762,7 +762,11 @@
             rekapBoat: 'ALL',
             rekapStatus: 'ALL',
             bookBoatFilter: 'ALL',
-            dashPeriod: 'ALL'
+            dashPeriod: 'ALL',
+            kasbonTab: 'rekap',
+            kasbonBoat: 'ALL',
+            kasbonStatus: 'ALL',
+            kasbonSearch: ''
         };
 
         const STORAGE_KEY = 'mcb_koperasi_db_v1';
@@ -874,7 +878,8 @@
                 { id: 'CB-01', date: '2026-11-30', type: 'IN', category: 'Hak Koperasi 40%', desc: 'Setoran Tutup Buku Nov 2026 MCB 01', amount: 11200000 },
                 { id: 'CB-02', date: '2026-12-02', type: 'OUT', category: 'Operasional Kantor', desc: 'Listrik, Internet & ATK Kantor Koperasi', amount: 1450000 },
                 { id: 'CB-03', date: '2026-12-05', type: 'OUT', category: 'Gaji Pengurus', desc: 'Honorarium Staf Administrasi Des 2026', amount: 3500000 }
-            ]
+            ],
+            kasbonLedger: []
         };
 
         function loadDB() {
@@ -892,6 +897,7 @@
                         if (!parsed.settings.phone) parsed.settings.phone = DEFAULT_DB.settings.phone;
                         if (parsed.settings.chairman === 'H. Syamsul Bahri') parsed.settings.chairman = DEFAULT_DB.settings.chairman;
                         if (parsed.settings.treasurer === 'Siti Rahmawati, S.E.') parsed.settings.treasurer = DEFAULT_DB.settings.treasurer;
+                        if (!Array.isArray(parsed.kasbonLedger)) parsed.kasbonLedger = [];
                         return parsed;
                     }
                 }
@@ -993,6 +999,7 @@
                     batch.set(col.doc('trips'), { data: db.trips, updatedAt: ts, updatedBy: uid });
                     batch.set(col.doc('cashbook'), { data: db.cashbook || [], updatedAt: ts, updatedBy: uid });
                     batch.set(col.doc('maintCashbook'), { data: db.maintCashbook || [], updatedAt: ts, updatedBy: uid });
+                    batch.set(col.doc('kasbonLedger'), { data: db.kasbonLedger || [], updatedAt: ts, updatedBy: uid });
                     batch.set(col.doc('logs'), { data: (db.logs || []).slice(0, 100), updatedAt: ts, updatedBy: uid });
                     await batch.commit();
                     cloudState.syncStatus = 'synced';
@@ -1276,7 +1283,7 @@
             cloudState.unsubscribers.forEach(fn => { try { fn(); } catch (e) {} });
             cloudState.unsubscribers = [];
             const col = fbDb.collection('koperasi');
-            const sections = ['settings', 'boats', 'trips', 'books', 'cashbook', 'maintCashbook', 'logs'];
+            const sections = ['settings', 'boats', 'trips', 'books', 'cashbook', 'maintCashbook', 'kasbonLedger', 'logs'];
             sections.forEach(key => {
                 const unsub = col.doc(key).onSnapshot(snap => {
                     if (snap.exists && snap.data() && snap.data().data !== undefined) {
@@ -1823,6 +1830,7 @@
                         { id: 'trip', label: 'Pencatatan Trip', badge: db.trips.length, icon: ICONS.receipt },
                         { id: 'rekapitulasi', label: 'Rekapitulasi', icon: ICONS.chart },
                         { id: 'tutup-buku', label: 'Tutup Buku', icon: ICONS.book },
+                        { id: 'kasbon', label: 'Kasbon ABK & Nahkoda', icon: ICONS.wallet },
                         {
                             id: 'buku-kas',
                             label: 'Buku Kas',
@@ -3046,6 +3054,496 @@
             });
         }
 
+        // ======================== KASBON ABK & NAHKODA ========================
+        function getAllKnownCrewAndCaptains(boatIdFilter = 'ALL') {
+            const map = new Map();
+            (db.boats || []).forEach(b => {
+                if (boatIdFilter !== 'ALL' && b.id !== boatIdFilter) return;
+                const cap = String(b.captain || '').trim();
+                if (cap) {
+                    const key = cap.toLowerCase();
+                    if (!map.has(key)) map.set(key, { name: cap, role: 'Nahkoda', boatId: b.id, boatShort: b.shortName || b.name });
+                }
+                (b.crewList || []).forEach(c => {
+                    const cn = String(c || '').trim();
+                    if (!cn) return;
+                    const key = cn.toLowerCase();
+                    if (!map.has(key)) map.set(key, { name: cn, role: 'ABK', boatId: b.id, boatShort: b.shortName || b.name });
+                });
+            });
+            (db.kasbonLedger || []).forEach(k => {
+                if (boatIdFilter !== 'ALL' && k.boatId !== boatIdFilter) return;
+                const kn = String(k.name || '').trim();
+                if (!kn) return;
+                const key = kn.toLowerCase();
+                if (!map.has(key)) map.set(key, { name: kn, role: k.role || 'ABK', boatId: k.boatId || '', boatShort: '' });
+            });
+            return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'id'));
+        }
+
+        function computeKasbonSummary(boatFilter = 'ALL') {
+            const boatMap = Object.fromEntries((db.boats || []).map(b => [b.id, b]));
+            const captainSet = new Set((db.boats || []).map(b => String(b.captain || '').trim().toLowerCase()).filter(Boolean));
+            const personMap = new Map();
+            const history = [];
+
+            const ensurePerson = (rawName, boatId, roleHint) => {
+                const name = String(rawName || '').trim() || 'Tanpa Nama';
+                const key = name.toLowerCase();
+                if (!personMap.has(key)) {
+                    const isCap = captainSet.has(key) || roleHint === 'Nahkoda';
+                    personMap.set(key, {
+                        key,
+                        name,
+                        role: isCap ? 'Nahkoda' : (roleHint || 'ABK'),
+                        boatId: boatId || '',
+                        boatLabel: boatId && boatMap[boatId] ? (boatMap[boatId].shortName || boatMap[boatId].name) : '-',
+                        tripTotal: 0,
+                        tripUnpaid: 0,
+                        tripPaid: 0,
+                        manualKasbon: 0,
+                        manualBayar: 0,
+                        balance: 0,
+                        count: 0,
+                        lastDate: ''
+                    });
+                }
+                const p = personMap.get(key);
+                if (captainSet.has(key) || roleHint === 'Nahkoda') p.role = 'Nahkoda';
+                if (boatId && !p.boatId) {
+                    p.boatId = boatId;
+                    p.boatLabel = boatMap[boatId] ? (boatMap[boatId].shortName || boatMap[boatId].name) : '-';
+                }
+                return p;
+            };
+
+            // Source 1: Kasbon dari Trip
+            (db.trips || []).forEach(t => {
+                if (boatFilter !== 'ALL' && t.boatId !== boatFilter) return;
+                const items = Array.isArray(t.kasbonItems) ? t.kasbonItems : [];
+                const tDate = t.endDate || t.startDate || '';
+                const boatLabel = boatMap[t.boatId] ? (boatMap[t.boatId].shortName || boatMap[t.boatId].name) : t.boatId;
+                items.forEach((it, idx) => {
+                    const amt = Number(it.amount) || 0;
+                    if (amt <= 0) return;
+                    const nm = String(it.name || '').trim() || 'ABK (Tanpa Nama)';
+                    const p = ensurePerson(nm, t.boatId, '');
+                    p.tripTotal += amt;
+                    if (t.abkPaid) p.tripPaid += amt;
+                    else p.tripUnpaid += amt;
+                    p.count += 1;
+                    if (tDate && tDate >= p.lastDate) {
+                        p.lastDate = tDate;
+                        p.boatId = t.boatId;
+                        p.boatLabel = boatLabel;
+                    }
+                    history.push({
+                        id: `${t.id}-KB-${idx}`,
+                        source: 'TRIP',
+                        tripId: t.id,
+                        tripNo: t.tripNo,
+                        date: tDate,
+                        boatId: t.boatId,
+                        boatLabel,
+                        name: p.name,
+                        role: p.role,
+                        type: 'KASBON',
+                        amount: amt,
+                        paid: !!t.abkPaid,
+                        notes: `Kasbon Trip ${t.tripNo}${t.abkPaid ? ' (Lunas Potong Bagi Hasil)' : ''}`
+                    });
+                });
+            });
+
+            // Source 2: Pencatatan Kasbon Mandiri / Pelunasan
+            (db.kasbonLedger || []).forEach(entry => {
+                if (boatFilter !== 'ALL' && entry.boatId !== boatFilter) return;
+                const amt = Number(entry.amount) || 0;
+                if (amt <= 0) return;
+                const boatLabel = entry.boatId && boatMap[entry.boatId] ? (boatMap[entry.boatId].shortName || boatMap[entry.boatId].name) : '-';
+                const p = ensurePerson(entry.name, entry.boatId, entry.role);
+                if (entry.type === 'BAYAR') {
+                    p.manualBayar += amt;
+                } else {
+                    p.manualKasbon += amt;
+                }
+                p.count += 1;
+                if (entry.date && entry.date >= p.lastDate) {
+                    p.lastDate = entry.date;
+                    if (entry.boatId) {
+                        p.boatId = entry.boatId;
+                        p.boatLabel = boatLabel;
+                    }
+                }
+                history.push({
+                    id: entry.id,
+                    source: 'MANUAL',
+                    date: entry.date || '',
+                    boatId: entry.boatId || '',
+                    boatLabel,
+                    name: p.name,
+                    role: p.role,
+                    type: entry.type || 'KASBON',
+                    amount: amt,
+                    paid: entry.type === 'BAYAR',
+                    notes: entry.notes || (entry.type === 'BAYAR' ? 'Pembayaran / Pelunasan Kasbon' : 'Kasbon Mandiri')
+                });
+            });
+
+            const people = Array.from(personMap.values()).map(p => {
+                p.totalKasbon = p.tripTotal + p.manualKasbon;
+                p.totalPaid = p.tripPaid + p.manualBayar;
+                p.balance = p.tripUnpaid + p.manualKasbon - p.manualBayar;
+                return p;
+            }).sort((a, b) => b.balance - a.balance || b.totalKasbon - a.totalKasbon || a.name.localeCompare(b.name, 'id'));
+
+            history.sort((a, b) => (b.date || '').localeCompare(a.date || '') || String(b.id).localeCompare(String(a.id)));
+
+            const totals = people.reduce((acc, p) => {
+                acc.totalKasbon += p.totalKasbon;
+                acc.totalPaid += p.totalPaid;
+                acc.totalBalance += p.balance;
+                acc.outstandingCount += p.balance > 0 ? 1 : 0;
+                return acc;
+            }, { totalKasbon: 0, totalPaid: 0, totalBalance: 0, outstandingCount: 0 });
+
+            return { people, history, totals };
+        }
+
+        function onKasbonFormNameInput(inp) {
+            const val = String(inp.value || '').trim().toLowerCase();
+            if (!val) return;
+            const form = inp.closest('form');
+            if (!form) return;
+            const roleSel = form.querySelector('select[name="role"]');
+            const boatSel = form.querySelector('select[name="boatId"]');
+            const known = getAllKnownCrewAndCaptains('ALL');
+            const match = known.find(k => k.name.toLowerCase() === val);
+            if (match) {
+                if (roleSel) roleSel.value = match.role;
+                if (boatSel && match.boatId) boatSel.value = match.boatId;
+            }
+        }
+
+        function setKasbonTab(tab) {
+            ui.kasbonTab = tab;
+            renderApp();
+        }
+
+        function setKasbonFilter(key, val) {
+            ui[key] = val;
+            renderApp();
+        }
+
+        function renderKasbon(container) {
+            const summary = computeKasbonSummary(ui.kasbonBoat);
+            const q = String(ui.kasbonSearch || '').trim().toLowerCase();
+
+            const filteredPeople = summary.people.filter(p => {
+                if (ui.kasbonStatus === 'BELUM' && p.balance <= 0) return false;
+                if (ui.kasbonStatus === 'LUNAS' && p.balance > 0) return false;
+                if (q && !p.name.toLowerCase().includes(q) && !p.role.toLowerCase().includes(q) && !p.boatLabel.toLowerCase().includes(q)) return false;
+                return true;
+            });
+
+            const filteredHistory = summary.history.filter(h => {
+                if (ui.kasbonStatus === 'BELUM' && h.paid) return false;
+                if (ui.kasbonStatus === 'LUNAS' && !h.paid) return false;
+                if (q && !h.name.toLowerCase().includes(q) && !(h.notes || '').toLowerCase().includes(q) && !h.boatLabel.toLowerCase().includes(q)) return false;
+                return true;
+            });
+
+            const boatOptions = (db.boats || []).map(b => `<option value="${b.id}" ${ui.kasbonBoat === b.id ? 'selected' : ''}>${esc(b.shortName || b.name)} — ${esc(b.captain)}</option>`).join('');
+            const formBoatOptions = (db.boats || []).map(b => `<option value="${b.id}">${esc(b.shortName || b.name)} — ${esc(b.captain)}</option>`).join('');
+            const datalistOpts = getAllKnownCrewAndCaptains('ALL').map(k => `<option value="${esc(k.name)}">${esc(k.role)}${k.boatShort ? ' — ' + esc(k.boatShort) : ''}</option>`).join('');
+
+            container.innerHTML = `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                    <div class="mcb-card p-4 border-l-4 border-l-sky-600">
+                        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Kasbon (Trip + Mandiri)</div>
+                        <div class="text-lg font-bold text-slate-900 mt-1 tabular-nums">${formatRp(summary.totals.totalKasbon)}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">${summary.people.length} orang tercatat</div>
+                    </div>
+                    <div class="mcb-card p-4 border-l-4 border-l-emerald-600">
+                        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Pelunasan / Potong Trip</div>
+                        <div class="text-lg font-bold text-emerald-700 mt-1 tabular-nums">${formatRp(summary.totals.totalPaid)}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">Trip lunas + cicilan mandiri</div>
+                    </div>
+                    <div class="mcb-card p-4 border-l-4 ${summary.totals.totalBalance > 0 ? 'border-l-rose-600 bg-rose-50/40' : 'border-l-emerald-500'}">
+                        <div class="text-[11px] font-semibold uppercase text-slate-500">Sisa Kasbon Belum Lunas</div>
+                        <div class="text-lg font-bold mt-1 tabular-nums ${summary.totals.totalBalance > 0 ? 'text-rose-700' : 'text-emerald-700'}">${formatRp(summary.totals.totalBalance)}</div>
+                        <div class="text-[11px] ${summary.totals.outstandingCount > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'} mt-0.5">
+                            ${summary.totals.outstandingCount > 0 ? `${summary.totals.outstandingCount} orang masih punya sisa kasbon` : 'Semua kasbon lunas'}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                    <form onsubmit="submitKasbonEntry(event)" class="mcb-card p-5 space-y-3 text-[12.5px] h-fit">
+                        <div>
+                            <h3 class="text-[15px] font-bold text-slate-900">Catat Kasbon / Pelunasan</h3>
+                            <p class="text-[11.5px] text-slate-500 mt-0.5">Untuk kasbon di luar trip atau cicilan pelunasan ABK & Nahkoda.</p>
+                        </div>
+                        <datalist id="mcb-kasbon-people">${datalistOpts}</datalist>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Tanggal</label>
+                            <input type="date" name="date" required value="${new Date().toISOString().slice(0,10)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Jenis Transaksi</label>
+                            <select name="type" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                                <option value="KASBON">Kasbon / Pinjaman Baru (+)</option>
+                                <option value="BAYAR">Pelunasan / Cicilan Kasbon (-)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Nama ABK / Nahkoda</label>
+                            <input type="text" name="name" required list="mcb-kasbon-people" oninput="onKasbonFormNameInput(this)" placeholder="Pilih atau ketik nama" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block font-semibold mb-1 text-slate-700">Peran</label>
+                                <select name="role" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                                    <option value="ABK">ABK</option>
+                                    <option value="Nahkoda">Nahkoda</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block font-semibold mb-1 text-slate-700">Unit Kapal</label>
+                                <select name="boatId" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                                    <option value="">Umum</option>
+                                    ${formBoatOptions}
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Nominal (Rp)</label>
+                            <input type="text" inputmode="numeric" name="amount" required placeholder="500.000" oninput="formatRpField(this)" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white tabular-nums font-semibold">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Keterangan</label>
+                            <textarea name="notes" rows="2" placeholder="Contoh: Kasbon sebelum melaut / pelunasan tunai" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"></textarea>
+                        </div>
+                        <button type="submit" class="w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white font-semibold transition">Simpan Catatan Kasbon</button>
+                    </form>
+
+                    <div class="xl:col-span-2 mcb-card overflow-hidden">
+                        <div class="p-4 border-b border-slate-100 flex flex-col gap-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="inline-flex rounded-lg bg-slate-100 p-1 text-[12px] font-semibold">
+                                    <button type="button" onclick="setKasbonTab('rekap')" class="px-3 py-1.5 rounded-md transition ${ui.kasbonTab === 'rekap' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}">Rekap per Orang (${filteredPeople.length})</button>
+                                    <button type="button" onclick="setKasbonTab('history')" class="px-3 py-1.5 rounded-md transition ${ui.kasbonTab === 'history' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}">Riwayat Transaksi (${filteredHistory.length})</button>
+                                </div>
+                                <button type="button" onclick="printKasbonF4()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-semibold text-slate-700">
+                                    ${ICONS.print} <span>Cetak Rekap F4</span>
+                                </button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[12px]">
+                                <select onchange="setKasbonFilter('kasbonBoat', this.value)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white">
+                                    <option value="ALL">Semua Kapal</option>
+                                    ${boatOptions}
+                                </select>
+                                <select onchange="setKasbonFilter('kasbonStatus', this.value)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white">
+                                    <option value="ALL" ${ui.kasbonStatus === 'ALL' ? 'selected' : ''}>Semua Status</option>
+                                    <option value="BELUM" ${ui.kasbonStatus === 'BELUM' ? 'selected' : ''}>Belum Lunas / Sisa Hutang</option>
+                                    <option value="LUNAS" ${ui.kasbonStatus === 'LUNAS' ? 'selected' : ''}>Sudah Lunas</option>
+                                </select>
+                                <input type="text" value="${esc(ui.kasbonSearch || '')}" oninput="ui.kasbonSearch=this.value; renderKasbon(document.getElementById('app-content'))" placeholder="Cari nama / kapal..." class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white">
+                            </div>
+                        </div>
+
+                        ${ui.kasbonTab === 'rekap' ? `
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-[12.5px]">
+                                    <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+                                        <tr>
+                                            <th class="px-4 py-2.5 text-left">Nama / Peran</th>
+                                            <th class="px-3 py-2.5 text-left">Kapal</th>
+                                            <th class="px-3 py-2.5 text-right">Kasbon Trip</th>
+                                            <th class="px-3 py-2.5 text-right">Mandiri</th>
+                                            <th class="px-3 py-2.5 text-right">Terbayar</th>
+                                            <th class="px-3 py-2.5 text-right">Sisa Kasbon</th>
+                                            <th class="px-3 py-2.5 text-center">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        ${filteredPeople.length === 0 ? `
+                                            <tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Belum ada data kasbon ABK maupun Nahkoda yang sesuai filter.</td></tr>
+                                        ` : filteredPeople.map(p => {
+                                            const badge = p.balance > 0
+                                                ? '<span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-100 text-rose-700">Belum Lunas</span>'
+                                                : (p.balance < 0
+                                                    ? '<span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-sky-100 text-sky-700">Lebih Bayar</span>'
+                                                    : '<span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-100 text-emerald-700">Lunas</span>');
+                                            return `
+                                                <tr class="hover:bg-slate-50/70">
+                                                    <td class="px-4 py-2.5">
+                                                        <div class="font-semibold text-slate-900">${esc(p.name)}</div>
+                                                        <div class="text-[11px] ${p.role === 'Nahkoda' ? 'text-amber-700 font-semibold' : 'text-slate-500'}">${esc(p.role)}</div>
+                                                    </td>
+                                                    <td class="px-3 py-2.5 text-slate-600">${esc(p.boatLabel)}</td>
+                                                    <td class="px-3 py-2.5 text-right tabular-nums text-slate-700">${formatRp(p.tripTotal)}</td>
+                                                    <td class="px-3 py-2.5 text-right tabular-nums text-slate-700">${formatRp(p.manualKasbon)}</td>
+                                                    <td class="px-3 py-2.5 text-right tabular-nums text-emerald-700">${formatRp(p.totalPaid)}</td>
+                                                    <td class="px-3 py-2.5 text-right tabular-nums font-bold ${p.balance > 0 ? 'text-rose-700' : (p.balance < 0 ? 'text-sky-700' : 'text-slate-700')}">${formatRp(p.balance)}</td>
+                                                    <td class="px-3 py-2.5 text-center whitespace-nowrap">${badge}</td>
+                                                </tr>
+                                            `;
+                                        }).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ` : `
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-[12.5px]">
+                                    <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+                                        <tr>
+                                            <th class="px-4 py-2.5 text-left">Tanggal</th>
+                                            <th class="px-3 py-2.5 text-left">Nama / Peran</th>
+                                            <th class="px-3 py-2.5 text-left">Sumber / Keterangan</th>
+                                            <th class="px-3 py-2.5 text-right">Nominal</th>
+                                            <th class="px-3 py-2.5 text-center">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        ${filteredHistory.length === 0 ? `
+                                            <tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Belum ada riwayat transaksi kasbon yang sesuai filter.</td></tr>
+                                        ` : filteredHistory.map(h => `
+                                            <tr class="hover:bg-slate-50/70">
+                                                <td class="px-4 py-2.5 whitespace-nowrap text-slate-600">${formatDate(h.date)}</td>
+                                                <td class="px-3 py-2.5">
+                                                    <div class="font-semibold text-slate-900">${esc(h.name)}</div>
+                                                    <div class="text-[11px] text-slate-500">${esc(h.role)}${h.boatLabel && h.boatLabel !== '-' ? ' • ' + esc(h.boatLabel) : ''}</div>
+                                                </td>
+                                                <td class="px-3 py-2.5">
+                                                    <div class="flex flex-wrap items-center gap-1.5">
+                                                        ${h.source === 'TRIP'
+                                                            ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">TRIP</span>`
+                                                            : (h.type === 'BAYAR'
+                                                                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">PELUNASAN</span>`
+                                                                : `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">MANDIRI</span>`)}
+                                                        <span class="text-slate-700">${esc(h.notes)}</span>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-2.5 text-right tabular-nums font-bold ${h.type === 'BAYAR' ? 'text-emerald-700' : 'text-rose-700'}">
+                                                    ${h.type === 'BAYAR' ? '-' : '+'}${formatRp(h.amount)}
+                                                </td>
+                                                <td class="px-3 py-2.5 text-center whitespace-nowrap">
+                                                    ${h.source === 'MANUAL'
+                                                        ? `<button type="button" onclick="deleteKasbonEntry('${h.id}')" title="Hapus" class="p-1 rounded text-rose-600 hover:bg-rose-50">${ICONS.trash}</button>`
+                                                        : `<button type="button" onclick="navigate('trip-detail', { tripId: '${h.tripId}' })" class="text-[11px] font-semibold text-brand-700 hover:underline">Lihat Trip</button>`}
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        `}
+                    </div>
+                </div>
+            `;
+        }
+
+        function submitKasbonEntry(ev) {
+            ev.preventDefault();
+            const fd = new FormData(ev.target);
+            const amount = parseRpInput(fd.get('amount'));
+            if (amount <= 0) { showToast('Nominal kasbon harus lebih dari 0.', 'warning'); return; }
+            const name = String(fd.get('name') || '').trim();
+            if (!name) { showToast('Nama ABK / Nahkoda wajib diisi.', 'warning'); return; }
+            const type = String(fd.get('type') || 'KASBON');
+            const role = String(fd.get('role') || 'ABK');
+            const boatId = String(fd.get('boatId') || '');
+            const notes = String(fd.get('notes') || '').trim();
+            if (!Array.isArray(db.kasbonLedger)) db.kasbonLedger = [];
+            db.kasbonLedger.push({
+                id: genId('KB'),
+                date: String(fd.get('date') || new Date().toISOString().slice(0,10)),
+                type,
+                name,
+                role,
+                boatId,
+                amount,
+                notes
+            });
+            logActivity(type === 'BAYAR' ? 'Pelunasan Kasbon' : 'Kasbon Mandiri', `${name} (${role}) — ${type === 'BAYAR' ? '-' : '+'}${formatRp(amount)}`);
+            saveDB();
+            showToast(type === 'BAYAR' ? `Pelunasan kasbon ${name} berhasil dicatat.` : `Kasbon ${name} berhasil dicatat.`, 'success');
+            renderApp();
+        }
+
+        function deleteKasbonEntry(id) {
+            confirmDialog({
+                title: 'Hapus Catatan Kasbon?',
+                message: 'Catatan kasbon / pelunasan mandiri ini akan dihapus permanen.',
+                confirmLabel: 'Ya, Hapus',
+                danger: true,
+                onConfirm: () => {
+                    db.kasbonLedger = (db.kasbonLedger || []).filter(x => x.id !== id);
+                    saveDB();
+                    showToast('Catatan kasbon dihapus.', 'info');
+                    renderApp();
+                }
+            });
+        }
+
+        function printKasbonF4() {
+            const summary = computeKasbonSummary(ui.kasbonBoat);
+            const boatLabel = ui.kasbonBoat === 'ALL'
+                ? 'Semua Unit Kapal'
+                : (db.boats.find(b => b.id === ui.kasbonBoat)?.name || ui.kasbonBoat);
+            const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
+            const rows = summary.people;
+
+            document.getElementById('print-area').innerHTML = `
+                ${printHeaderHTML('REKAPITULASI KASBON ABK & NAHKODA', `${boatLabel} • Dicetak: ${today} • ${rows.length} Orang`)}
+                <table class="print-table" style="width:100%; border-collapse:separate; border-spacing:0; font-size:8pt; margin-bottom:12px;">
+                    <thead>
+                        <tr style="background:#055178; color:#ffffff;">
+                            <th style="padding:6px 6px; text-align:center; width:30px;">NO</th>
+                            <th style="padding:6px 8px; text-align:left;">NAMA / PERAN</th>
+                            <th style="padding:6px 8px; text-align:left;">KAPAL</th>
+                            <th style="padding:6px 8px; text-align:right;">KASBON TRIP</th>
+                            <th style="padding:6px 8px; text-align:right;">MANDIRI</th>
+                            <th style="padding:6px 8px; text-align:right;">TERBAYAR</th>
+                            <th style="padding:6px 8px; text-align:right;">SISA KASBON</th>
+                            <th style="padding:6px 6px; text-align:center;">STATUS</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.length === 0 ? `
+                            <tr><td colspan="8" style="padding:14px; text-align:center; color:#64748b;">Tidak ada data kasbon ABK / Nahkoda.</td></tr>
+                        ` : rows.map((p, idx) => `
+                            <tr>
+                                <td style="padding:5px 6px; text-align:center;">${idx + 1}</td>
+                                <td style="padding:5px 8px;"><strong>${esc(p.name)}</strong><div style="font-size:6.8pt; color:#475569;">${esc(p.role)}</div></td>
+                                <td style="padding:5px 8px;">${esc(p.boatLabel)}</td>
+                                <td style="padding:5px 8px; text-align:right; white-space:nowrap;">${formatRp(p.tripTotal)}</td>
+                                <td style="padding:5px 8px; text-align:right; white-space:nowrap;">${formatRp(p.manualKasbon)}</td>
+                                <td style="padding:5px 8px; text-align:right; white-space:nowrap; color:#047857;">${formatRp(p.totalPaid)}</td>
+                                <td style="padding:5px 8px; text-align:right; white-space:nowrap; font-weight:700; color:${p.balance > 0 ? '#be123c' : '#0f172a'};">${formatRp(p.balance)}</td>
+                                <td style="padding:5px 6px; text-align:center; font-size:7pt; font-weight:700; color:${p.balance > 0 ? '#be123c' : '#047857'};">${p.balance > 0 ? 'BELUM LUNAS' : (p.balance < 0 ? 'LEBIH BAYAR' : 'LUNAS')}</td>
+                            </tr>
+                        `).join('')}
+                        <tr style="background:#f1f5f9; font-weight:700;">
+                            <td colspan="3" style="padding:6px 8px; text-align:right;">TOTAL KESELURUHAN</td>
+                            <td style="padding:6px 8px; text-align:right; white-space:nowrap;">${formatRp(rows.reduce((a, b) => a + b.tripTotal, 0))}</td>
+                            <td style="padding:6px 8px; text-align:right; white-space:nowrap;">${formatRp(rows.reduce((a, b) => a + b.manualKasbon, 0))}</td>
+                            <td style="padding:6px 8px; text-align:right; white-space:nowrap; color:#047857;">${formatRp(summary.totals.totalPaid)}</td>
+                            <td style="padding:6px 8px; text-align:right; white-space:nowrap; color:${summary.totals.totalBalance > 0 ? '#be123c' : '#0f172a'};">${formatRp(summary.totals.totalBalance)}</td>
+                            <td style="padding:6px 6px; text-align:center;">${summary.totals.outstandingCount} Aktif</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px;">
+                    <strong style="color:#0f172a;">Keterangan:</strong> Rekapitulasi ini menggabungkan otomatis seluruh rincian kasbon pada setiap trip dan catatan kasbon/pelunasan mandiri. Kasbon trip otomatis berstatus <b>Terbayar/Lunas</b> ketika status pembayaran bagi hasil ABK pada trip terkait ditandai <b>Lunas</b>.
+                </div>
+                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
+            `;
+            openPrintPreview('Pratinjau Cetak — Rekapitulasi Kasbon ABK & Nahkoda');
+        }
+        // ====================== END KASBON ABK & NAHKODA ======================
+
         function submitCashbook(ev) {
             ev.preventDefault();
             const fd = new FormData(ev.target);
@@ -3663,16 +4161,16 @@
         }
 
         function printHeaderHTML(title, subtitle = '') {
-            const logo = db.settings.logoDataUrl
-                ? `<div style="height:44px; width:44px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
-                    <img src="${db.settings.logoDataUrl}" alt="Logo" style="width:100%; height:100%; object-fit:contain; display:block;">
-                   </div>`
-                : `<div style="height:44px; width:44px; flex-shrink:0; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%); border-radius:8px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">
-                    <svg width="44" height="44" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block; width:44px; height:44px;">
-                        <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#ffffff"/>
-                        <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#ffffff"/>
-                        <circle cx="67" cy="27" r="4.2" fill="#ffffff"/>
-                    </svg>
+            const logoSrc = db.settings.logoDataUrl || 'dad.png';
+            const logo = `<div style="height:44px; width:44px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
+                    <img src="${logoSrc}" alt="Logo Marindo Citra Bahari" style="width:100%; height:100%; object-fit:contain; display:block;" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                    <div style="display:none; height:44px; width:44px; align-items:center; justify-content:center; background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%); border-radius:8px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">
+                        <svg width="44" height="44" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block; width:44px; height:44px;">
+                            <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#ffffff"/>
+                            <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#ffffff"/>
+                            <circle cx="67" cy="27" r="4.2" fill="#ffffff"/>
+                        </svg>
+                    </div>
                   </div>`;
 
             // Pecah judul pada '—' agar bagian kode kapal tidak terpotong (mis. MCB 01)
@@ -3743,6 +4241,20 @@
                         <div style="color:#475569;">Makassar, ${today}</div>
                         <div style="font-weight:700; color:#0f172a; margin-bottom:52px;">${esc(rightRole)}</div>
                         <div style="font-weight:700; border-bottom:1px solid #0f172a; display:inline-block; min-width:150px; padding-bottom:2px;">${esc(rightName || '........................')}</div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function printSingleSignatureHTML(roleTitle = 'Ketua Koperasi', roleSubtitle = 'Pimpinan Unit Kapal Penangkap Ikan') {
+            const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
+            return `
+                <div style="margin-top:28px; padding-top:10px; display:flex; justify-content:flex-end; font-size:8.5pt; color:#1e293b;" class="avoid-break">
+                    <div style="min-width:220px; text-align:center;">
+                        <div style="color:#475569;">Makassar, ${today}</div>
+                        <div style="font-weight:700; color:#0f172a; margin-top:2px;">${esc(roleTitle)}</div>
+                        ${roleSubtitle ? `<div style="font-size:7.6pt; color:#475569; margin-bottom:50px;">${esc(roleSubtitle)}</div>` : `<div style="margin-bottom:52px;"></div>`}
+                        <div style="font-weight:700; border-bottom:1px solid #0f172a; display:inline-block; min-width:170px; padding-bottom:2px;">${esc(db.settings.chairman)}</div>
                     </div>
                 </div>
             `;
@@ -4003,7 +4515,7 @@
                     Hak Koperasi <b>${db.settings.coopPct}%</b>.
                     Bagi hasil digabungkan per Tutup Buku; jika minus, defisit terbawa ke Tutup Buku berikutnya.
                 </div>
-                ${printSignatureHTML('', 'Nahkoda')}
+                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
             `;
             openPrintPreview('Pratinjau Cetak — Rekapitulasi Keuangan Armada');
         }
@@ -4645,6 +5157,7 @@
                 'tutup-buku': ['Tutup Buku Periode', 'Rekapitulasi multi-trip, bagi hasil akhir, dan arsip laporan resmi'],
                 'buku-kas': ['Buku Kas Umum Koperasi', 'Catat pemasukan hak koperasi & pengeluaran operasional kantor'],
                 'kas-maintenance': ['Buku Kas Dana Maintenance', 'Pemasukan jatah maintenance, pengeluaran servis/alat, & saldo minus terbawa'],
+                kasbon: ['Kasbon ABK & Nahkoda', 'Pencatatan pinjaman, pelunasan, & rekap otomatis kasbon dari seluruh trip maupun mandiri'],
                 'master-kapal': ['Master Data Kapal', 'Tambah unit kapal baru, edit profil, kapasitas, nahkoda, dan saldo awal migrasi'],
                 pengaturan: ['Pengaturan Koperasi', 'Atur persentase bagi hasil, identitas laporan, dan kebijakan akuntansi']
             }[ui.view] || ['Marindo Citra Bahari', ''];
@@ -4669,6 +5182,7 @@
                 case 'tutup-buku': renderTutupBuku(container, ledgerData); break;
                 case 'buku-kas': renderBukuKas(container, ledgerData); break;
                 case 'kas-maintenance': renderKasMaintenance(container); break;
+                case 'kasbon': renderKasbon(container); break;
                 case 'master-kapal': renderMasterKapal(container, ledgerData); break;
                 case 'pengaturan': renderPengaturan(container); break;
                 default: renderDashboard(container, ledgerData);
