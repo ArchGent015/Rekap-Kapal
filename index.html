@@ -2301,7 +2301,7 @@
                 <div class="mcb-card overflow-hidden">
                     <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                         <h4 class="font-bold text-slate-900">Buku Besar Trip (Perhitungan Per Trip)</h4>
-                        <span class="text-[12px] font-bold ${bl.currentDeficit > 0 ? 'text-rose-600' : 'text-emerald-700'}">Defisit Berjalan: ${formatRp(bl.currentDeficit)}</span>
+                        <span class="text-[12px] font-bold ${bl.currentDeficit > 0 || bl.netRaw < 0 ? 'text-rose-600' : (bl.netRaw > 0 ? 'text-emerald-700' : 'text-slate-600')}">${bl.currentDeficit > 0 ? `Defisit Berjalan: ${formatRp(bl.currentDeficit)}` : (bl.netRaw > 0 ? `Surplus Berjalan: ${formatRp(bl.netRaw)}` : (bl.netRaw < 0 ? `Defisit Berjalan: ${formatRp(Math.abs(bl.netRaw))}` : 'Saldo Berjalan: Rp 0'))}</span>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse min-w-[880px] text-[12.5px]">
@@ -2310,7 +2310,6 @@
                                     <th class="px-4 py-3">Trip / Tanggal</th>
                                     <th class="px-3 py-3 text-right">Penjualan</th>
                                     <th class="px-3 py-3 text-right">Total Ongkos</th>
-                                    <th class="px-3 py-3 text-right">Beban Sebelum</th>
                                     <th class="px-3 py-3 text-right">Bersih Akhir</th>
                                     <th class="px-3 py-3 text-right">ABK (${db.settings.abkPct}%)</th>
                                     <th class="px-3 py-3 text-right">Maint (${db.settings.maintPct}%)</th>
@@ -2319,7 +2318,7 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
-                                ${bl.trips.length === 0 ? `<tr><td colspan="9" class="p-8 text-center text-slate-400">Belum ada trip untuk kapal ini.</td></tr>` : bl.trips.map(c => `
+                                ${bl.trips.length === 0 ? `<tr><td colspan="8" class="p-8 text-center text-slate-400">Belum ada trip untuk kapal ini.</td></tr>` : bl.trips.map(c => `
                                     <tr class="hover:bg-sky-50/40 cursor-pointer" onclick="navigate('trip-detail', { tripId: '${c.trip.id}' })">
                                         <td class="px-4 py-3">
                                             <div class="font-bold text-slate-900">${esc(c.trip.tripNo)}</div>
@@ -2327,7 +2326,6 @@
                                         </td>
                                         <td class="px-3 py-3 text-right tabular-nums">${formatRp(c.totalSales)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums text-slate-600">${formatRp(c.totalExpenses)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums ${c.carryInDeficit > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}">${c.carryInDeficit > 0 ? '-' + formatRp(c.carryInDeficit) : '-'}</td>
                                         <td class="px-3 py-3 text-right tabular-nums font-bold ${c.netAfterCarry < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(c.netAfterCarry)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums">${formatRp(c.abkPayout)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums">${formatRp(c.maintBalance)}</td>
