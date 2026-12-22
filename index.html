@@ -2,7 +2,8 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#055178">
     <title>Marindo FleetOps — Administrasi & Operasional Kapal</title>
     <!-- Favicon Logo Marindo Citra Bahari -->
     <link rel="icon" type="image/png" href="dad.png">
@@ -64,6 +65,60 @@
             html, body {
                 touch-action: manipulation;
                 -webkit-text-size-adjust: 100%;
+                max-width: 100%;
+                overflow-x: hidden;
+            }
+        }
+
+        /* Rapikan scrollbar tabel & cegah overflow horizontal pada layar potrait */
+        @media (max-width: 1024px) {
+            html, body {
+                max-width: 100%;
+                overflow-x: hidden;
+            }
+            .overflow-x-auto {
+                -webkit-overflow-scrolling: touch;
+            }
+            .overflow-x-auto::-webkit-scrollbar {
+                height: 6px;
+            }
+            .overflow-x-auto::-webkit-scrollbar-thumb {
+                background: #cbd5e1;
+                border-radius: 9999px;
+            }
+            .overflow-x-auto::-webkit-scrollbar-track {
+                background: #f1f5f9;
+            }
+            /* Cegah tombol/teks keluar kartu & rapikan padding pada layar sempit */
+            .mcb-card {
+                border-radius: 0.875rem;
+            }
+        }
+
+        @media (max-width: 640px) {
+            button, a, select {
+                -webkit-tap-highlight-color: transparent;
+            }
+            #sidebar {
+                padding-bottom: env(safe-area-inset-bottom, 0px);
+            }
+            footer {
+                padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)) !important;
+            }
+            /* Tabel di layar HP lebih ringkas & mudah digeser dengan jari */
+            table:not(.print-table) th,
+            table:not(.print-table) td {
+                padding-left: 0.55rem !important;
+                padding-right: 0.55rem !important;
+            }
+            /* Modal nyaman di layar HP (hampir penuh di bawah) */
+            #modal-box {
+                max-height: 92dvh !important;
+                border-radius: 1rem !important;
+            }
+            #modal-footer > button {
+                flex: 1 1 auto;
+                justify-content: center;
             }
         }
 
@@ -99,6 +154,44 @@
         .mcb-sidebar {
             background: linear-gradient(180deg, #035e8b 0%, #06496d 55%, #0c3c5a 100%);
             transition: width 0.25s ease, transform 0.25s ease;
+        }
+        .mcb-sidebar.is-resizing {
+            transition: none !important;
+        }
+        body.sidebar-resizing {
+            cursor: col-resize !important;
+            user-select: none !important;
+        }
+        #sidebar-resizer {
+            position: absolute;
+            top: 0;
+            right: -3px;
+            width: 7px;
+            height: 100%;
+            cursor: col-resize;
+            z-index: 45;
+            background: transparent;
+            transition: background 0.15s ease;
+        }
+        #sidebar-resizer::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 3px;
+            height: 36px;
+            border-radius: 9999px;
+            background: rgba(56, 189, 248, 0);
+            transition: background 0.15s ease;
+        }
+        #sidebar-resizer:hover,
+        #sidebar-resizer.is-resizing {
+            background: rgba(56, 189, 248, 0.28);
+        }
+        #sidebar-resizer:hover::after,
+        #sidebar-resizer.is-resizing::after {
+            background: rgba(255, 255, 255, 0.85);
         }
         .mcb-nav-item {
             display: flex;
@@ -626,15 +719,17 @@
                 <div id="sidebar-split-labels" class="space-y-1 text-[11.5px]"></div>
             </div>
         </div>
+        <!-- Handle Geser Perlebar / Persempit Sidebar (Desktop) -->
+        <div id="sidebar-resizer" class="hidden lg:block no-print" title="Geser untuk perlebar/persempit sidebar (klik 2x untuk reset)"></div>
     </aside>
 
     <!-- Konten Utama -->
     <div class="flex-1 flex flex-col min-w-0 min-h-screen no-print">
         <!-- Topbar -->
-        <header class="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-4 lg:px-6 flex items-center justify-between gap-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+        <header class="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
             <div class="flex items-center gap-3 min-w-0">
                 <!-- Tombol Menu Mobile -->
-                <button onclick="toggleMobileSidebar()" class="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100">
+                <button onclick="toggleMobileSidebar()" class="lg:hidden p-2 -ml-1 sm:-ml-2 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
                 <!-- Tombol Buka Sidebar Desktop (Saat Tersembunyi) -->
@@ -663,15 +758,15 @@
         </header>
 
         <!-- Area Render Halaman -->
-        <main id="app-content" class="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto overflow-x-hidden"></main>
+        <main id="app-content" class="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto min-w-0 overflow-x-hidden"></main>
         <!-- Footer -->
-        <footer class="px-6 py-3 text-center text-[11.5px] text-slate-500 border-t border-slate-200/70 bg-white/50">
+        <footer class="px-3 sm:px-6 py-3 text-center text-[10.5px] sm:text-[11.5px] leading-relaxed text-slate-500 border-t border-slate-200/70 bg-white/50">
             &copy; 2026 Koperasi Produsen Marindo Citra Bahari &bull; Marindo FleetOps — Administrasi &amp; Operasional Kapal
         </footer>
     </div>
 
     <!-- Modal Umum -->
-    <div id="modal-root" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4 no-print">
+    <div id="modal-root" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-2 sm:p-4 no-print">
         <div id="modal-box" class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-h-[90vh] flex flex-col animate-modal">
             <div class="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
                 <div>
@@ -682,8 +777,8 @@
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
-            <div id="modal-body" class="p-5 overflow-y-auto flex-1"></div>
-            <div id="modal-footer" class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 rounded-b-2xl flex items-center justify-end gap-2"></div>
+            <div id="modal-body" class="p-3.5 sm:p-5 overflow-y-auto flex-1"></div>
+            <div id="modal-footer" class="px-3.5 sm:px-5 py-3 sm:py-3.5 border-t border-slate-100 bg-slate-50/70 rounded-b-2xl flex flex-wrap items-center justify-end gap-2"></div>
         </div>
     </div>
 
@@ -1819,6 +1914,86 @@
             ov.classList.toggle('hidden');
         }
 
+        const SIDEBAR_WIDTH_KEY = 'mcb_sidebar_width';
+        const SIDEBAR_DEFAULT_W = 240;
+        const SIDEBAR_MIN_W = 190;
+        const SIDEBAR_MAX_W = 400;
+
+        function applySidebarWidth(px) {
+            const sb = document.getElementById('sidebar');
+            if (!sb) return;
+            if (window.innerWidth < 1024) {
+                sb.style.width = '';
+                return;
+            }
+            const clamped = Math.max(SIDEBAR_MIN_W, Math.min(SIDEBAR_MAX_W, Math.round(px)));
+            sb.style.width = clamped + 'px';
+        }
+
+        function initSidebarResizer() {
+            const sb = document.getElementById('sidebar');
+            const handle = document.getElementById('sidebar-resizer');
+            if (!sb || !handle || handle.dataset.ready) return;
+            handle.dataset.ready = '1';
+
+            const savedW = parseInt(localStorage.getItem(SIDEBAR_WIDTH_KEY) || '', 10);
+            if (!isNaN(savedW) && savedW >= SIDEBAR_MIN_W && savedW <= SIDEBAR_MAX_W) {
+                applySidebarWidth(savedW);
+            }
+
+            let dragging = false;
+            const onMove = (e) => {
+                if (!dragging) return;
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                applySidebarWidth(clientX);
+            };
+            const onUp = () => {
+                if (!dragging) return;
+                dragging = false;
+                sb.classList.remove('is-resizing');
+                handle.classList.remove('is-resizing');
+                document.body.classList.remove('sidebar-resizing');
+                const w = parseInt(sb.style.width || '', 10);
+                if (!isNaN(w)) {
+                    try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(w)); } catch (_) {}
+                }
+                window.removeEventListener('mousemove', onMove);
+                window.removeEventListener('mouseup', onUp);
+                window.removeEventListener('touchmove', onMove);
+                window.removeEventListener('touchend', onUp);
+            };
+            const onDown = (e) => {
+                if (window.innerWidth < 1024) return;
+                e.preventDefault();
+                dragging = true;
+                sb.classList.add('is-resizing');
+                handle.classList.add('is-resizing');
+                document.body.classList.add('sidebar-resizing');
+                window.addEventListener('mousemove', onMove);
+                window.addEventListener('mouseup', onUp);
+                window.addEventListener('touchmove', onMove, { passive: false });
+                window.addEventListener('touchend', onUp);
+            };
+
+            handle.addEventListener('mousedown', onDown);
+            handle.addEventListener('touchstart', onDown, { passive: false });
+            handle.addEventListener('dblclick', () => {
+                if (window.innerWidth < 1024) return;
+                sb.style.width = SIDEBAR_DEFAULT_W + 'px';
+                try { localStorage.removeItem(SIDEBAR_WIDTH_KEY); } catch (_) {}
+            });
+
+            window.addEventListener('resize', () => {
+                if (window.innerWidth < 1024) {
+                    sb.style.width = '';
+                } else {
+                    const w = parseInt(localStorage.getItem(SIDEBAR_WIDTH_KEY) || '', 10);
+                    if (!isNaN(w)) applySidebarWidth(w);
+                }
+            });
+        }
+        document.addEventListener('DOMContentLoaded', initSidebarResizer);
+
         function handleLogoClick() {
             if (window.innerWidth < 1024) { toggleMobileSidebar(); return; }
             ui.sidebarCollapsed = !ui.sidebarCollapsed;
@@ -2016,7 +2191,7 @@
                 </div>` : ''}
 
                 <!-- KPI Cards (Palet Harmonis Nuansa Marindo) -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+                <div class="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4 mb-4 sm:mb-5">
                     <div class="rounded-2xl p-4 bg-gradient-to-br from-teal-600 via-teal-700 to-emerald-800 text-white shadow-md shadow-teal-900/20 hover:shadow-lg hover:-translate-y-0.5 transition">
                         <div class="flex items-start justify-between">
                             <div>
@@ -2693,91 +2868,164 @@
             }), { count: 0, sales: 0, expenses: 0, net: 0, abk: 0, maint: 0, coop: 0 });
 
             container.innerHTML = `
-                <div class="mcb-card p-4 mb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[12px] font-semibold">
-                            <button onclick="ui.rekapMode='boat'; renderApp()" class="px-3 py-1.5 rounded-md transition ${ui.rekapMode==='boat'?'bg-white text-[#055178] shadow-sm':'text-slate-600'}">Per Kapal</button>
-                            <button onclick="ui.rekapMode='month'; renderApp()" class="px-3 py-1.5 rounded-md transition ${ui.rekapMode==='month'?'bg-white text-[#055178] shadow-sm':'text-slate-600'}">Per Bulan</button>
-                            <button onclick="ui.rekapMode='year'; renderApp()" class="px-3 py-1.5 rounded-md transition ${ui.rekapMode==='year'?'bg-white text-[#055178] shadow-sm':'text-slate-600'}">Per Tahun</button>
+                <div class="mcb-card p-3 sm:p-4 mb-3.5 sm:mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                    <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto flex-1 min-w-0">
+                        <div class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11.5px] sm:text-[12px] font-semibold shrink-0 w-full sm:w-auto">
+                            <button onclick="ui.rekapMode='boat'; renderApp()" class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-md transition ${ui.rekapMode==='boat'?'bg-white text-[#055178] shadow-sm':'text-slate-600'}">Per Kapal</button>
+                            <button onclick="ui.rekapMode='month'; renderApp()" class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-md transition ${ui.rekapMode==='month'?'bg-white text-[#055178] shadow-sm':'text-slate-600'}">Per Bulan</button>
+                            <button onclick="ui.rekapMode='year'; renderApp()" class="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-md transition ${ui.rekapMode==='year'?'bg-white text-[#055178] shadow-sm':'text-slate-600'}">Per Tahun</button>
                         </div>
-                        <select onchange="ui.rekapBoat=this.value; renderApp()" class="px-3 py-2 rounded-lg border border-slate-200 bg-white text-[12.5px]">
+                        <select onchange="ui.rekapBoat=this.value; renderApp()" class="flex-1 sm:flex-none min-w-[130px] px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-slate-200 bg-white text-[12px] sm:text-[12.5px]">
                             <option value="ALL">Semua Kapal</option>
                             ${db.boats.map(b => `<option value="${b.id}" ${ui.rekapBoat === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
                         </select>
-                        <select onchange="ui.rekapStatus=this.value; renderApp()" class="px-3 py-2 rounded-lg border border-slate-200 bg-white text-[12.5px]">
+                        <select onchange="ui.rekapStatus=this.value; renderApp()" class="flex-1 sm:flex-none min-w-[120px] px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-slate-200 bg-white text-[12px] sm:text-[12.5px]">
                             <option value="ALL" ${ui.rekapStatus === 'ALL' ? 'selected' : ''}>Semua Status</option>
                             <option value="OPEN" ${ui.rekapStatus === 'OPEN' ? 'selected' : ''}>Terbuka</option>
                             <option value="CLOSED" ${ui.rekapStatus === 'CLOSED' ? 'selected' : ''}>Tutup Buku</option>
                         </select>
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button onclick="${ui.rekapBoat !== 'ALL' ? `printBoatRekapF4('${ui.rekapBoat}', ui.rekapStatus)` : 'printRekapF4()'}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[12.5px] font-semibold transition">${ICONS.print} ${ui.rekapBoat !== 'ALL' ? 'Cetak Rekap Kapal (F4)' : 'Cetak Rekap (F4)'}</button>
-                        <button onclick="exportRekapCSV()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12.5px] font-semibold transition">${ICONS.download} Unduh CSV (Excel)</button>
+                    <div class="flex items-center gap-2 w-full sm:w-auto sm:ml-auto shrink-0">
+                        <button onclick="${ui.rekapBoat !== 'ALL' ? `printBoatRekapF4('${ui.rekapBoat}', ui.rekapStatus)` : 'printRekapF4()'}" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[12px] sm:text-[12.5px] font-semibold transition whitespace-nowrap">${ICONS.print} ${ui.rekapBoat !== 'ALL' ? 'Cetak Kapal (F4)' : 'Cetak Rekap (F4)'}</button>
+                        <button onclick="exportRekapCSV()" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] sm:text-[12.5px] font-semibold transition whitespace-nowrap">${ICONS.download} Unduh CSV</button>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
-                    <div class="mcb-card p-4 border-l-4 border-l-teal-600">
-                        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Penjualan</div>
-                        <div class="text-lg font-bold text-slate-900 mt-1 tabular-nums">${formatRp(sum.sales)}</div>
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 mb-3.5 sm:mb-4">
+                    <div class="mcb-card p-3 sm:p-4 border-l-4 border-l-teal-600 min-w-0">
+                        <div class="text-[10.5px] sm:text-[11px] font-semibold uppercase text-slate-500 truncate">Total Penjualan</div>
+                        <div class="text-[15px] sm:text-lg font-bold text-slate-900 mt-1 tabular-nums truncate">${formatRp(sum.sales)}</div>
                     </div>
-                    <div class="mcb-card p-4 border-l-4 border-l-rose-600">
-                        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Ongkos</div>
-                        <div class="text-lg font-bold text-rose-600 mt-1 tabular-nums">${formatRp(sum.expenses)}</div>
+                    <div class="mcb-card p-3 sm:p-4 border-l-4 border-l-rose-600 min-w-0">
+                        <div class="text-[10.5px] sm:text-[11px] font-semibold uppercase text-slate-500 truncate">Total Ongkos</div>
+                        <div class="text-[15px] sm:text-lg font-bold text-rose-600 mt-1 tabular-nums truncate">${formatRp(sum.expenses)}</div>
                     </div>
-                    <div class="mcb-card p-4 border-l-4 border-l-sky-600">
-                        <div class="text-[11px] font-semibold uppercase text-slate-500">Hasil Bersih</div>
-                        <div class="text-lg font-bold ${sum.net < 0 ? 'text-rose-600' : 'text-emerald-700'} mt-1 tabular-nums">${formatRp(sum.net)}</div>
+                    <div class="mcb-card p-3 sm:p-4 border-l-4 border-l-sky-600 min-w-0">
+                        <div class="text-[10.5px] sm:text-[11px] font-semibold uppercase text-slate-500 truncate">Hasil Bersih</div>
+                        <div class="text-[15px] sm:text-lg font-bold ${sum.net < 0 ? 'text-rose-600' : 'text-emerald-700'} mt-1 tabular-nums truncate">${formatRp(sum.net)}</div>
                     </div>
-                    <div class="mcb-card p-4 border-l-4 border-l-[#055178]">
-                        <div class="text-[11px] font-semibold uppercase text-slate-500">Hak Koperasi (${db.settings.coopPct}%)</div>
-                        <div class="text-lg font-bold text-[#055178] mt-1 tabular-nums">${formatRp(sum.coop)}</div>
+                    <div class="mcb-card p-3 sm:p-4 border-l-4 border-l-[#055178] min-w-0">
+                        <div class="text-[10.5px] sm:text-[11px] font-semibold uppercase text-slate-500 truncate">Hak Koperasi (${db.settings.coopPct}%)</div>
+                        <div class="text-[15px] sm:text-lg font-bold text-[#055178] mt-1 tabular-nums truncate">${formatRp(sum.coop)}</div>
                     </div>
                 </div>
 
-                <div class="mcb-card overflow-hidden">
+                <!-- Tampilan Tabel untuk Tablet Potrait & Desktop -->
+                <div class="hidden md:block mcb-card overflow-hidden">
                     <div class="overflow-x-auto">
-                        <table class="w-full text-left border-collapse min-w-[820px] text-[12.5px]">
+                        <table class="w-full text-left border-collapse min-w-0 text-[11px] lg:text-[12.5px]">
                             <thead>
-                                <tr class="mcb-table-head border-b border-slate-200 font-bold text-slate-600 text-[11px] uppercase">
-                                    <th class="px-4 py-3">${ui.rekapMode==='boat'?'Unit Kapal':ui.rekapMode==='month'?'Bulan':'Tahun'}</th>
-                                    <th class="px-3 py-3 text-center">Jml Trip</th>
-                                    <th class="px-3 py-3 text-right">Penjualan</th>
-                                    <th class="px-3 py-3 text-right">Ongkos</th>
-                                    <th class="px-3 py-3 text-right">Hasil Bersih</th>
-                                    <th class="px-3 py-3 text-right">Diterima ABK</th>
-                                    <th class="px-3 py-3 text-right">Saldo Maint.</th>
-                                    <th class="px-4 py-3 text-right">Hak Koperasi</th>
+                                <tr class="mcb-table-head border-b border-slate-200 font-bold text-slate-600 text-[10px] lg:text-[11px] uppercase">
+                                    <th class="px-2.5 lg:px-4 py-2.5 lg:py-3">${ui.rekapMode==='boat'?'Unit Kapal':ui.rekapMode==='month'?'Bulan':'Tahun'}</th>
+                                    <th class="px-1.5 lg:px-3 py-2.5 lg:py-3 text-center whitespace-nowrap">Trip</th>
+                                    <th class="px-2 lg:px-3 py-2.5 lg:py-3 text-right whitespace-nowrap">Penjualan</th>
+                                    <th class="px-2 lg:px-3 py-2.5 lg:py-3 text-right whitespace-nowrap">Ongkos</th>
+                                    <th class="px-2 lg:px-3 py-2.5 lg:py-3 text-right whitespace-nowrap">Hasil Bersih</th>
+                                    <th class="px-2 lg:px-3 py-2.5 lg:py-3 text-right whitespace-nowrap">Diterima ABK</th>
+                                    <th class="px-2 lg:px-3 py-2.5 lg:py-3 text-right whitespace-nowrap">Saldo Maint.</th>
+                                    <th class="px-2.5 lg:px-4 py-2.5 lg:py-3 text-right whitespace-nowrap">Hak Koperasi</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
                                 ${rows.length === 0 ? `<tr><td colspan="8" class="p-8 text-center text-slate-400">Tidak ada data rekapitulasi.</td></tr>` : rows.map(r => `
                                     <tr class="hover:bg-sky-50/40">
-                                        <td class="px-4 py-3 font-bold text-slate-900">${esc(r.label)}</td>
-                                        <td class="px-3 py-3 text-center text-slate-600">${r.count}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums">${formatRp(r.sales)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums text-rose-600">${formatRp(r.expenses)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums font-bold ${r.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(r.net)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums">${formatRp(r.abk)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums ${r.maint < 0 ? 'text-rose-600 font-semibold' : ''}">${formatRp(r.maint)}</td>
-                                        <td class="px-4 py-3 text-right tabular-nums font-bold text-[#055178]">${formatRp(r.coop)}</td>
+                                        <td class="px-2.5 lg:px-4 py-2.5 lg:py-3 font-bold text-slate-900 leading-snug">${esc(r.label)}</td>
+                                        <td class="px-1.5 lg:px-3 py-2.5 lg:py-3 text-center text-slate-600 whitespace-nowrap">${r.count}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap">${formatRp(r.sales)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums text-rose-600 whitespace-nowrap">${formatRp(r.expenses)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums font-bold whitespace-nowrap ${r.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(r.net)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap">${formatRp(r.abk)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap ${r.maint < 0 ? 'text-rose-600 font-semibold' : ''}">${formatRp(r.maint)}</td>
+                                        <td class="px-2.5 lg:px-4 py-2.5 lg:py-3 text-right tabular-nums font-bold text-[#055178] whitespace-nowrap">${formatRp(r.coop)}</td>
                                     </tr>
                                 `).join('')}
                                 ${rows.length > 0 ? `
                                     <tr class="bg-slate-50 font-bold text-slate-900 border-t-2 border-slate-200">
-                                        <td class="px-4 py-3">TOTAL</td>
-                                        <td class="px-3 py-3 text-center">${sum.count}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums">${formatRp(sum.sales)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums text-rose-600">${formatRp(sum.expenses)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums ${sum.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(sum.net)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums">${formatRp(sum.abk)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums ${sum.maint < 0 ? 'text-rose-600' : ''}">${formatRp(sum.maint)}</td>
-                                        <td class="px-4 py-3 text-right tabular-nums text-[#055178]">${formatRp(sum.coop)}</td>
+                                        <td class="px-2.5 lg:px-4 py-2.5 lg:py-3">TOTAL</td>
+                                        <td class="px-1.5 lg:px-3 py-2.5 lg:py-3 text-center whitespace-nowrap">${sum.count}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap">${formatRp(sum.sales)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums text-rose-600 whitespace-nowrap">${formatRp(sum.expenses)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap ${sum.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(sum.net)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap">${formatRp(sum.abk)}</td>
+                                        <td class="px-2 lg:px-3 py-2.5 lg:py-3 text-right tabular-nums whitespace-nowrap ${sum.maint < 0 ? 'text-rose-600' : ''}">${formatRp(sum.maint)}</td>
+                                        <td class="px-2.5 lg:px-4 py-2.5 lg:py-3 text-right tabular-nums text-[#055178] whitespace-nowrap">${formatRp(sum.coop)}</td>
                                     </tr>
                                 ` : ''}
                             </tbody>
                         </table>
                     </div>
+                </div>
+
+                <!-- Tampilan Kartu Ringkas untuk HP Potrait -->
+                <div class="md:hidden space-y-2.5">
+                    ${rows.length === 0 ? `<div class="mcb-card p-6 text-center text-slate-400 text-[12.5px]">Tidak ada data rekapitulasi.</div>` : rows.map(r => `
+                        <div class="mcb-card p-3.5">
+                            <div class="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-100">
+                                <div class="font-bold text-slate-900 text-[13px] leading-snug">${esc(r.label)}</div>
+                                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold shrink-0">${r.count} Trip</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-x-3 gap-y-2 text-[12px]">
+                                <div>
+                                    <div class="text-[10.5px] uppercase text-slate-400 font-semibold">Penjualan</div>
+                                    <div class="font-semibold text-slate-900 tabular-nums">${formatRp(r.sales)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10.5px] uppercase text-slate-400 font-semibold">Ongkos</div>
+                                    <div class="font-semibold text-rose-600 tabular-nums">${formatRp(r.expenses)}</div>
+                                </div>
+                                <div>
+                                    <div class="text-[10.5px] uppercase text-slate-400 font-semibold">Hasil Bersih</div>
+                                    <div class="font-bold tabular-nums ${r.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(r.net)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10.5px] uppercase text-slate-400 font-semibold">Hak Koperasi</div>
+                                    <div class="font-bold text-[#055178] tabular-nums">${formatRp(r.coop)}</div>
+                                </div>
+                                <div>
+                                    <div class="text-[10.5px] uppercase text-slate-400 font-semibold">Diterima ABK</div>
+                                    <div class="font-medium text-slate-800 tabular-nums">${formatRp(r.abk)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10.5px] uppercase text-slate-400 font-semibold">Saldo Maint.</div>
+                                    <div class="font-medium tabular-nums ${r.maint < 0 ? 'text-rose-600 font-semibold' : 'text-slate-800'}">${formatRp(r.maint)}</div>
+                                </div>
+                            </div>
+                        </div>
+                    `).join('')}
+                    ${rows.length > 0 ? `
+                        <div class="mcb-card p-3.5 bg-slate-50 border-slate-300">
+                            <div class="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200">
+                                <div class="font-bold text-slate-900 text-[13px]">TOTAL KESELURUHAN</div>
+                                <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold shrink-0">${sum.count} Trip</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-x-3 gap-y-2 text-[12px]">
+                                <div>
+                                    <div class="text-[10.5px] uppercase text-slate-500 font-semibold">Penjualan</div>
+                                    <div class="font-bold text-slate-900 tabular-nums">${formatRp(sum.sales)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10.5px] uppercase text-slate-500 font-semibold">Ongkos</div>
+                                    <div class="font-bold text-rose-600 tabular-nums">${formatRp(sum.expenses)}</div>
+                                </div>
+                                <div>
+                                    <div class="text-[10.5px] uppercase text-slate-500 font-semibold">Hasil Bersih</div>
+                                    <div class="font-bold tabular-nums ${sum.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(sum.net)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10.5px] uppercase text-slate-500 font-semibold">Hak Koperasi</div>
+                                    <div class="font-bold text-[#055178] tabular-nums">${formatRp(sum.coop)}</div>
+                                </div>
+                                <div>
+                                    <div class="text-[10.5px] uppercase text-slate-500 font-semibold">Diterima ABK</div>
+                                    <div class="font-bold text-slate-900 tabular-nums">${formatRp(sum.abk)}</div>
+                                </div>
+                                <div class="text-right">
+                                    <div class="text-[10.5px] uppercase text-slate-500 font-semibold">Saldo Maint.</div>
+                                    <div class="font-bold tabular-nums ${sum.maint < 0 ? 'text-rose-600' : 'text-slate-900'}">${formatRp(sum.maint)}</div>
+                                </div>
+                            </div>
+                        </div>
+                    ` : ''}
                 </div>
             `;
         }
@@ -2802,6 +3050,10 @@
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Judul Periode</label>
                             <input name="title" required placeholder="Contoh: Tutup Buku Desember 2026" value="Tutup Buku Desember 2026" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Tanggal Tutup Buku</label>
+                            <input type="date" name="closedAt" required value="${new Date().toISOString().slice(0, 10)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
                         </div>
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Filter Kapal</label>
@@ -2862,8 +3114,10 @@
                                                 &bull; Koperasi: <b class="tabular-nums text-[#055178]">${formatRp(totalCoop)}</b>
                                                 ${carryOut > 0 ? `&bull; <span class="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-semibold text-rose-700">Defisit Terbawa: ${formatRp(carryOut)}</span>` : ''}
                                             </div>
+                                            ${book.notes ? `<div class="text-[11px] text-slate-400 mt-0.5 italic truncate">${esc(book.notes)}</div>` : ''}
                                         </div>
                                         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                            <button onclick="openEditBookModal('${book.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[12px] font-semibold">Edit</button>
                                             <button onclick="copyBookWA('${book.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[12px] font-semibold">Salin WA</button>
                                             <button onclick="printBookFullF4('${book.id}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[12px] font-semibold">${ICONS.print} Cetak F4</button>
                                             <button onclick="confirmReopenBook('${book.id}')" class="px-2.5 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 text-[12px] font-semibold">Buka</button>
@@ -2896,7 +3150,7 @@
         function combinedCashBannerHTML() {
             const { umum, maint, combinedBalance } = calcCombinedCashSummary();
             return `
-                <div class="mcb-card p-3.5 mb-4 bg-gradient-to-r from-[#055178]/5 via-white to-amber-50/40 border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-3 text-[12px]">
+                <div class="mcb-card p-3 sm:p-3.5 mb-3.5 sm:mb-4 bg-gradient-to-r from-[#055178]/5 via-white to-amber-50/40 border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 text-[11.5px] sm:text-[12px]">
                     <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5">
                         <span class="font-bold text-slate-800 uppercase tracking-wide text-[11px]">Ringkasan Kas Gabungan</span>
                         <span class="text-slate-600">Kas Umum: <b class="tabular-nums ${umum.balance < 0 ? 'text-rose-600' : 'text-[#055178]'}">${formatRp(umum.balance)}</b></span>
@@ -3001,7 +3255,7 @@
                 <div style="font-size:7.2pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:6px 9px;">
                     <strong style="color:#0f172a;">Keterangan:</strong> Laporan ini menggabungkan seluruh mutasi <b>Buku Kas Umum</b> dan <b>Buku Kas Dana Maintenance</b> secara kronologis berdasarkan tanggal untuk memperlihatkan posisi <b>Total Kas Riil</b> koperasi.
                 </div>
-                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
+                ${printSingleSignatureHTML('Ketua Koperasi')}
             `;
             openPrintPreview('Pratinjau Cetak — Buku Kas Gabungan');
         }
@@ -3876,7 +4130,7 @@
                 <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px;">
                     <strong style="color:#0f172a;">Keterangan:</strong> Rekapitulasi ini menggabungkan otomatis seluruh rincian kasbon pada setiap trip dan catatan kasbon/pelunasan mandiri. Kasbon trip otomatis berstatus <b>Terbayar/Lunas</b> ketika status pembayaran bagi hasil ABK pada trip terkait ditandai <b>Lunas</b>.
                 </div>
-                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
+                ${printSingleSignatureHTML('Ketua Koperasi')}
             `;
             openPrintPreview('Pratinjau Cetak — Rekapitulasi Kasbon ABK & Nahkoda');
         }
@@ -4629,27 +4883,27 @@
                 <div style="margin-top:28px; padding-top:10px; display:grid; grid-template-columns:1fr 1fr; gap:36px; text-align:center; font-size:8.5pt; color:#1e293b;" class="avoid-break">
                     <div>
                         <div style="color:#475569;">Mengetahui,</div>
-                        <div style="font-weight:700; color:#0f172a; margin-bottom:52px;">Ketua Koperasi</div>
-                        <div style="font-weight:700; border-bottom:1px solid #0f172a; display:inline-block; min-width:150px; padding-bottom:2px;">${esc(db.settings.chairman)}</div>
+                        <div style="font-weight:700; color:#0f172a; margin-top:2px; margin-bottom:62px;">Ketua Koperasi</div>
+                        <div style="font-weight:700; color:#0f172a; display:inline-block; min-width:150px;">${esc(db.settings.chairman)}</div>
                     </div>
                     <div>
                         <div style="color:#475569;">Makassar, ${today}</div>
-                        <div style="font-weight:700; color:#0f172a; margin-bottom:52px;">${esc(rightRole)}</div>
-                        <div style="font-weight:700; border-bottom:1px solid #0f172a; display:inline-block; min-width:150px; padding-bottom:2px;">${esc(rightName || '........................')}</div>
+                        <div style="font-weight:700; color:#0f172a; margin-top:2px; margin-bottom:62px;">${esc(rightRole)}</div>
+                        <div style="font-weight:700; color:#0f172a; display:inline-block; min-width:150px;">${esc(rightName || '........................')}</div>
                     </div>
                 </div>
             `;
         }
 
-        function printSingleSignatureHTML(roleTitle = 'Ketua Koperasi', roleSubtitle = 'Pimpinan Unit Kapal Penangkap Ikan') {
+        function printSingleSignatureHTML(roleTitle = 'Ketua Koperasi', roleSubtitle = '') {
             const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
             return `
                 <div style="margin-top:28px; padding-top:10px; display:flex; justify-content:flex-end; font-size:8.5pt; color:#1e293b;" class="avoid-break">
                     <div style="min-width:220px; text-align:center;">
                         <div style="color:#475569;">Makassar, ${today}</div>
-                        <div style="font-weight:700; color:#0f172a; margin-top:2px;">${esc(roleTitle)}</div>
-                        ${roleSubtitle ? `<div style="font-size:7.6pt; color:#475569; margin-bottom:50px;">${esc(roleSubtitle)}</div>` : `<div style="margin-bottom:52px;"></div>`}
-                        <div style="font-weight:700; border-bottom:1px solid #0f172a; display:inline-block; min-width:170px; padding-bottom:2px;">${esc(db.settings.chairman)}</div>
+                        <div style="font-weight:700; color:#0f172a; margin-top:2px; ${roleSubtitle ? '' : 'margin-bottom:62px;'}">${esc(roleTitle)}</div>
+                        ${roleSubtitle ? `<div style="font-size:7.6pt; color:#475569; margin-bottom:62px;">${esc(roleSubtitle)}</div>` : ''}
+                        <div style="font-weight:700; color:#0f172a; display:inline-block; min-width:170px;">${esc(db.settings.chairman)}</div>
                     </div>
                 </div>
             `;
@@ -4797,7 +5051,7 @@
             if (tripIds.length === 0) { showToast('Pilih minimal 1 trip untuk ditutup.', 'warning'); return; }
             const bookId = genId('TB');
             const title = String(fd.get('title')).trim();
-            const closedAt = new Date().toISOString().slice(0, 10);
+            const closedAt = String(fd.get('closedAt') || '').trim() || new Date().toISOString().slice(0, 10);
             tripIds.forEach(id => {
                 const t = db.trips.find(x => x.id === id);
                 if (t) { t.status = 'CLOSED'; t.bookId = bookId; }
@@ -4858,6 +5112,157 @@
             logActivity('Tutup Buku', `${title} (${tripIds.length} trip)`);
             saveDB();
             showToast(fd.get('autoCashbook') ? 'Tutup Buku dikunci & Hak Koperasi otomatis masuk Buku Kas!' : 'Periode Tutup Buku berhasil dikunci.', 'success');
+            renderApp();
+        }
+
+        function openEditBookModal(bookId) {
+            const book = (db.books || []).find(b => b.id === bookId);
+            if (!book) return;
+            const { tripCalcMap } = computeLedger();
+            const currentSet = new Set(book.tripIds || []);
+            const candidateTrips = Object.values(tripCalcMap)
+                .filter(c => currentSet.has(c.trip.id) || c.trip.status !== 'CLOSED')
+                .sort((a, b) => (a.trip.endDate || a.trip.startDate || '').localeCompare(b.trip.endDate || b.trip.startDate || ''));
+
+            openModal({
+                title: 'Edit Arsip Tutup Buku',
+                subtitle: 'Ubah judul periode, tanggal tutup buku, catatan, atau daftar trip',
+                size: 'md',
+                bodyHtml: `
+                    <form id="edit-book-form" onsubmit="submitEditBook(event, '${book.id}')" class="space-y-3 text-[12.5px]">
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Judul Periode</label>
+                            <input name="title" required value="${esc(book.title || '')}" placeholder="Contoh: Tutup Buku Desember 2026" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Tanggal Tutup Buku</label>
+                            <input type="date" name="closedAt" required value="${esc(book.closedAt || new Date().toISOString().slice(0, 10))}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Catatan / Keterangan (Opsional)</label>
+                            <textarea name="notes" rows="2" placeholder="Contoh: Revisi tanggal atau catatan khusus periode ini..." class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">${esc(book.notes || '')}</textarea>
+                        </div>
+                        <div class="border border-slate-200 rounded-xl overflow-hidden">
+                            <div class="px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11.5px] font-bold text-slate-600 uppercase flex items-center justify-between">
+                                <span>Daftar Trip (${candidateTrips.length})</span>
+                                <span class="text-[10.5px] font-medium normal-case text-slate-400">Centang trip yang masuk arsip ini</span>
+                            </div>
+                            <div class="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                                ${candidateTrips.length === 0 ? `<div class="p-4 text-center text-slate-400">Tidak ada trip tersedia.</div>` : candidateTrips.map(c => {
+                                    const checked = currentSet.has(c.trip.id);
+                                    return `
+                                        <label class="flex items-start gap-2.5 px-3 py-2.5 hover:bg-sky-50/50 cursor-pointer">
+                                            <input type="checkbox" name="tripIds" value="${c.trip.id}" ${checked ? 'checked' : ''} class="mt-0.5 rounded border-slate-300 text-[#055178]">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="font-semibold text-slate-900 flex items-center justify-between gap-2">
+                                                    <span class="truncate">${esc(c.trip.tripNo)}</span>
+                                                    <span class="text-[10.5px] px-1.5 py-0.5 rounded ${checked ? 'bg-sky-50 text-[#055178]' : 'bg-emerald-50 text-emerald-700'} shrink-0">${checked ? 'Dalam Arsip' : 'Terbuka'}</span>
+                                                </div>
+                                                <div class="text-[11px] text-slate-500 mt-0.5">${esc(c.boat.shortName || c.boat.name)} &bull; ${formatDate(c.trip.endDate || c.trip.startDate)} &bull; Bersih: <b class="tabular-nums ${c.netThis < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(c.netThis)}</b></div>
+                                            </div>
+                                        </label>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                        <label class="flex items-start gap-2 text-[12px] text-slate-600 pt-1 cursor-pointer">
+                            <input type="checkbox" name="syncCashbook" checked class="mt-0.5 rounded border-slate-300 text-[#055178]">
+                            <span>Sinkronkan tanggal, keterangan, dan nominal transaksi otomatis di <b>Kas Umum</b> &amp; <b>Kas Maintenance</b> yang terkait dengan arsip ini.</span>
+                        </label>
+                    </form>
+                `,
+                footerHtml: `
+                    <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-[12.5px] font-semibold">Batal</button>
+                    <button type="submit" form="edit-book-form" class="px-4 py-2 rounded-lg bg-[#055178] hover:bg-[#044160] text-white text-[12.5px] font-semibold">Simpan Perubahan</button>
+                `
+            });
+        }
+
+        function submitEditBook(ev, bookId) {
+            ev.preventDefault();
+            const book = (db.books || []).find(b => b.id === bookId);
+            if (!book) return;
+            const fd = new FormData(ev.target);
+            const title = String(fd.get('title') || '').trim();
+            const closedAt = String(fd.get('closedAt') || '').trim() || book.closedAt || new Date().toISOString().slice(0, 10);
+            const notes = String(fd.get('notes') || '').trim();
+            const tripIds = fd.getAll('tripIds');
+            if (!title) { showToast('Judul periode wajib diisi.', 'warning'); return; }
+            if (tripIds.length === 0) { showToast('Pilih minimal 1 trip untuk arsip ini.', 'warning'); return; }
+
+            const oldSet = new Set(book.tripIds || []);
+            const newSet = new Set(tripIds);
+
+            // Trip yang dikeluarkan dikembalikan ke status Terbuka
+            oldSet.forEach(id => {
+                if (!newSet.has(id)) {
+                    const t = db.trips.find(x => x.id === id);
+                    if (t && t.bookId === bookId) {
+                        t.status = 'OPEN';
+                        t.bookId = null;
+                        t.abkPaid = false;
+                        t.abkPaidAt = null;
+                    }
+                }
+            });
+
+            // Trip yang ada / ditambahkan masuk arsip ini
+            newSet.forEach(id => {
+                const t = db.trips.find(x => x.id === id);
+                if (t) {
+                    t.status = 'CLOSED';
+                    t.bookId = bookId;
+                }
+            });
+
+            book.title = title;
+            book.closedAt = closedAt;
+            book.notes = notes;
+            book.tripIds = tripIds;
+
+            const updatedBc = computeBookLedgers().bookCalcMap[bookId];
+            if (updatedBc) {
+                tripIds.forEach(id => {
+                    const t = db.trips.find(x => x.id === id);
+                    if (!t) return;
+                    if (updatedBc.carryOutKasbon === 0) {
+                        t.abkPaid = true;
+                        t.abkPaidAt = closedAt;
+                    } else if (t.abkPaid) {
+                        t.abkPaidAt = closedAt;
+                    }
+                });
+            }
+
+            if (fd.get('syncCashbook')) {
+                const cbRows = (db.cashbook || []).filter(r => r.bookId === bookId);
+                cbRows.forEach(r => {
+                    r.date = closedAt;
+                    if (r.type === 'IN') {
+                        r.desc = `Setoran otomatis dari ${title} (${tripIds.length} trip)`;
+                        if (updatedBc) r.amount = Math.max(0, updatedBc.coopShare || 0);
+                    }
+                });
+                const mcbRows = (db.maintCashbook || []).filter(r => r.bookId === bookId);
+                mcbRows.forEach(r => {
+                    r.date = closedAt;
+                    if (r.type === 'IN') {
+                        r.desc = `Alokasi otomatis dari ${title} (${tripIds.length} trip)`;
+                        if (updatedBc) r.amount = Math.max(0, updatedBc.maintShare || 0);
+                    } else if (r.type === 'OUT') {
+                        r.desc = `Biaya maintenance otomatis dari ${title} (${tripIds.length} trip)`;
+                        if (updatedBc) r.amount = Math.max(0, updatedBc.totalMaintCost || 0);
+                    }
+                });
+                // Bersihkan entri otomatis bernilai 0 jika hasil hitung ulang menjadi 0
+                if (Array.isArray(db.cashbook)) db.cashbook = db.cashbook.filter(r => r.bookId !== bookId || r.amount > 0);
+                if (Array.isArray(db.maintCashbook)) db.maintCashbook = db.maintCashbook.filter(r => r.bookId !== bookId || r.amount > 0);
+            }
+
+            logActivity('Edit Tutup Buku', `${title} (${closedAt}, ${tripIds.length} trip)`);
+            saveDB();
+            closeModal();
+            showToast('Arsip tutup buku berhasil diperbarui.', 'success');
             renderApp();
         }
 
@@ -5002,7 +5407,7 @@
                 <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px;">
                     <strong style="color:#0f172a;">Keterangan:</strong> Rekapitulasi ini menampilkan seluruh perjalanan unit <b>${esc(bl.boat.name)}</b> (perhitungan per trip). Estimasi bagi hasil di atas dihitung menggunakan metode Tutup Buku Gabungan atas trip yang masih <b>Terbuka</b>. Skema bagi hasil: ABK <b>${db.settings.abkPct}%</b> &bull; Maintenance <b>${db.settings.maintPct}%</b> &bull; Koperasi <b>${db.settings.coopPct}%</b>.
                 </div>
-                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
+                ${printSingleSignatureHTML('Ketua Koperasi')}
             `;
             openPrintPreview(`Pratinjau Cetak — Rekapitulasi ${bl.boat.name}`);
         }
@@ -5038,7 +5443,7 @@
                         activeDeficit = Math.abs(net);
                     }
                     return { boat, label: boat.name, count: bTrips.length, sales, expenses, net, abk, maint, coop, activeDeficit };
-                });
+                }).filter(r => r.count > 0);
                 grand = rows.reduce((a, r) => ({
                     count: a.count + r.count,
                     sales: a.sales + r.sales,
@@ -5051,12 +5456,12 @@
                 }), { count: 0, sales: 0, expenses: 0, net: 0, abk: 0, maint: 0, coop: 0, activeDeficit: 0 });
             }
 
-            const statusLabel = stFilter === 'OPEN' ? ' • Status: Terbuka' : (stFilter === 'CLOSED' ? ' • Status: Tutup Buku' : '');
+            const statusLabel = stFilter === 'OPEN' ? 'STATUS: TERBUKA' : (stFilter === 'CLOSED' ? 'STATUS: TUTUP BUKU' : 'STATUS: SEMUA');
             const hasDeficit = grand.activeDeficit > 0;
             document.getElementById('print-area').innerHTML = `
-                ${printHeaderHTML('REKAPITULASI KEUANGAN ARMADA', `Dicetak: ${today} • ${rows.length} Unit Kapal${statusLabel}`)}
+                ${printHeaderHTML('REKAPITULASI KEUANGAN KAPAL', `${rows.length} UNIT KAPAL • ${statusLabel}`)}
 
-                <table style="width:100%; border-collapse:collapse; font-size:7.6pt; margin-bottom:14px; color:#0f172a;">
+                <table style="width:100%; border-collapse:collapse; font-size:7.3pt; margin-bottom:14px; color:#0f172a;">
                     <thead>
                         <tr style="background:#055178; color:#ffffff;">
                             <th style="border:1px solid #94a3b8; padding:6px 7px; text-align:center;">Unit Kapal</th>
@@ -5071,21 +5476,21 @@
                         </tr>
                     </thead>
                     <tbody>
-                        ${rows.map((r, idx) => `
+                        ${rows.length === 0 ? `<tr><td colspan="${hasDeficit ? 9 : 8}" style="border:1px solid #94a3b8; padding:12px; text-align:center; color:#64748b;">Tidak ada data kapal untuk filter status ini.</td></tr>` : rows.map((r, idx) => `
                             <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
-                                <td style="border:1px solid #94a3b8; padding:6px 7px; font-weight:600;">${esc(r.boat.name)}</td>
+                                <td style="border:1px solid #94a3b8; padding:6px 7px; font-weight:600; white-space:nowrap;">${esc(r.boat.name)}</td>
                                 <td style="border:1px solid #94a3b8; padding:6px 5px; text-align:center; color:#475569;">${r.count}</td>
                                 <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right;">${formatRp(r.sales)}</td>
                                 <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right;">${formatRp(r.expenses)}</td>
-                                <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right; font-weight:600;">${formatRp(r.net)}</td>
+                                <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right; font-weight:600; color:${r.net < 0 ? '#991b1b' : '#0f172a'};">${formatRp(r.net)}</td>
                                 <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right;">${formatRp(r.abk)}</td>
-                                <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right;">${formatRp(r.maint)}</td>
+                                <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right; color:${r.maint < 0 ? '#991b1b' : '#0f172a'};">${formatRp(r.maint)}</td>
                                 <td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right; font-weight:700;">${formatRp(r.coop)}</td>
-                                ${hasDeficit ? `<td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right;">${r.activeDeficit > 0 ? formatRp(r.activeDeficit) : '-'}</td>` : ''}
+                                ${hasDeficit ? `<td style="border:1px solid #94a3b8; padding:6px 6px; text-align:right; color:${r.activeDeficit > 0 ? '#991b1b' : '#64748b'};">${r.activeDeficit > 0 ? formatRp(r.activeDeficit) : '-'}</td>` : ''}
                             </tr>
                         `).join('')}
                         <tr class="print-total-row" style="background:#055178; color:#ffffff; font-weight:800;">
-                            <td style="border:1px solid #94a3b8; padding:7px 7px;">TOTAL KESELURUHAN</td>
+                            <td style="border:1px solid #94a3b8; padding:7px 7px; white-space:nowrap;">TOTAL KESELURUHAN</td>
                             <td style="border:1px solid #94a3b8; padding:7px 5px; text-align:center;">${grand.count}</td>
                             <td style="border:1px solid #94a3b8; padding:7px 6px; text-align:right;">${formatRp(grand.sales)}</td>
                             <td style="border:1px solid #94a3b8; padding:7px 6px; text-align:right;">${formatRp(grand.expenses)}</td>
@@ -5099,13 +5504,13 @@
                 </table>
 
                 <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px; line-height:1.4;">
-                    <div><strong style="color:#0f172a;">Keterangan Skema Bagi Hasil:</strong>
+                    <div><strong style="color:#0f172a;">${stFilter === 'OPEN' ? 'Keterangan Estimasi Bagi Hasil:' : 'Keterangan Skema Bagi Hasil:'}</strong>
                     Bagian ABK <b>${db.settings.abkPct}%</b> (dipotong kasbon; sisa minus terbawa) &bull;
                     Dana Maintenance <b>${db.settings.maintPct}%</b> (dipotong biaya servis/alat; minus tidak terbawa) &bull;
                     Hak Koperasi <b>${db.settings.coopPct}%</b>.</div>
-                    ${hasDeficit ? `<div style="margin-top:4px; color:#334155;"><strong style="color:#0f172a;">Catatan Sisa Defisit (${formatRp(grand.activeDeficit)}):</strong> Merupakan rugi operasional (<i>Penjualan &minus; Ongkos &lt; 0</i>) pada Tutup Buku / trip yang belum tertutup oleh laba periode berikutnya — terpisah dari laba Tutup Buku sebelumnya yang sudah dibagikan.</div>` : ''}
+                    ${hasDeficit ? `<div style="margin-top:4px; color:#334155;"><strong style="color:#0f172a;">Catatan Sisa Defisit (${formatRp(grand.activeDeficit)}):</strong> ${stFilter === 'OPEN' ? 'Merupakan rugi operasional sementara (<i>Penjualan &minus; Ongkos &lt; 0</i>) pada trip yang masih terbuka.' : (stFilter === 'CLOSED' ? 'Merupakan rugi operasional (<i>Penjualan &minus; Ongkos &lt; 0</i>) pada Tutup Buku yang belum tertutup.' : 'Merupakan rugi operasional (<i>Penjualan &minus; Ongkos &lt; 0</i>) pada Tutup Buku / trip yang belum tertutup oleh laba periode berikutnya — terpisah dari laba Tutup Buku sebelumnya yang sudah dibagikan.')}</div>` : ''}
                 </div>
-                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
+                ${printSingleSignatureHTML('Ketua Koperasi')}
             `;
             openPrintPreview('Pratinjau Cetak — Rekapitulasi Keuangan Armada');
         }
