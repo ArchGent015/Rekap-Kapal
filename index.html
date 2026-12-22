@@ -390,10 +390,11 @@
 <body class="mcb-preload min-h-screen flex overflow-x-hidden">
     <!-- Boot Splash (inline CSS agar tidak ada FOUC / glitch saat dashboard dibuka) -->
     <div id="app-boot-splash" class="no-print" style="position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#035e8b 0%,#06496d 55%,#0c3c5a 100%);color:#ffffff;font-family:Inter,system-ui,sans-serif;">
-        <div style="width:52px;height:52px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%);box-shadow:0 8px 24px rgba(0,0,0,0.22);margin-bottom:14px;">
-            <svg width="36" height="36" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block;">
-                <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#ffffff"/>
-                <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#ffffff"/>
+        <div style="width:64px;height:64px;display:flex;align-items:center;justify-content:center;margin-bottom:14px;">
+            <img src="dad.png" alt="Logo Marindo Citra Bahari" style="width:64px;height:64px;object-fit:contain;display:block;" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+            <svg width="56" height="56" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:none;">
+                <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#38bdf8"/>
+                <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#22d3ee"/>
                 <circle cx="67" cy="27" r="4.2" fill="#ffffff"/>
             </svg>
         </div>
@@ -453,11 +454,12 @@
             <div class="p-6 sm:p-8">
                 <!-- Brand Header -->
                 <div class="flex flex-col items-center text-center mb-6">
-                    <div class="w-16 h-16 rounded-2xl mb-3 flex items-center justify-center shadow-lg ring-4 ring-sky-50" style="background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%);">
-                        <svg width="46" height="46" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-                            <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#ffffff"/>
-                            <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#ffffff"/>
-                            <circle cx="67" cy="27" r="4.2" fill="#ffffff"/>
+                    <div class="w-16 h-16 mb-3 flex items-center justify-center">
+                        <img src="dad.png" alt="Logo Marindo Citra Bahari" class="w-16 h-16 object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                        <svg class="hidden w-14 h-14" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#055178"/>
+                            <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#0284c7"/>
+                            <circle cx="67" cy="27" r="4.2" fill="#28D4EC"/>
                         </svg>
                     </div>
                     <h2 class="text-[17px] font-bold text-slate-900 tracking-tight">Marindo FleetOps</h2>
@@ -588,8 +590,8 @@
     <aside id="sidebar" class="mcb-sidebar fixed lg:sticky top-0 left-0 z-40 h-screen w-60 flex flex-col shrink-0 -translate-x-full lg:translate-x-0 no-print select-none">
         <!-- Logo (Klik untuk Hide/Show Sidebar di Desktop) -->
         <button onclick="handleLogoClick()" title="Klik untuk sembunyikan/tampilkan sidebar" class="h-14 px-4 flex items-center gap-2.5 border-b border-sidebar-border text-left hover:bg-sidebar-hover/60 transition w-full">
-            <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm shrink-0 overflow-hidden p-0.5">
-                <img src="dad.png" alt="Logo Marindo Citra Bahari" class="w-full h-full object-contain rounded-full" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+            <div class="w-8 h-8 flex items-center justify-center shrink-0">
+                <img src="dad.png" alt="Logo Marindo Citra Bahari" class="w-full h-full object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
                 <svg class="w-full h-full hidden" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
                     <defs>
                         <linearGradient id="mcb-logo-sb" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -636,8 +638,8 @@
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
                 </button>
                 <!-- Tombol Buka Sidebar Desktop (Saat Tersembunyi) -->
-                <button id="btn-show-sidebar" onclick="handleLogoClick()" title="Tampilkan Sidebar" class="hidden w-8 h-8 rounded-full bg-white border border-slate-200 items-center justify-center shadow-sm shrink-0 overflow-hidden p-0.5">
-                    <img src="dad.png" alt="Logo Marindo Citra Bahari" class="w-full h-full object-contain rounded-full" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                <button id="btn-show-sidebar" onclick="handleLogoClick()" title="Tampilkan Sidebar" class="hidden w-8 h-8 items-center justify-center shrink-0">
+                    <img src="dad.png" alt="Logo Marindo Citra Bahari" class="w-full h-full object-contain" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
                     <svg class="w-full h-full hidden" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
                         <defs>
                             <linearGradient id="mcb-logo-top" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -3475,10 +3477,10 @@
 
         function printHeaderHTML(title, subtitle = '') {
             const logo = db.settings.logoDataUrl
-                ? `<div style="height:42px; width:42px; border-radius:8px; border:1px solid #94a3b8; padding:2px; background:#fff; flex-shrink:0; overflow:hidden; display:flex; align-items:center; justify-content:center;">
+                ? `<div style="height:44px; width:44px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
                     <img src="${db.settings.logoDataUrl}" alt="Logo" style="width:100%; height:100%; object-fit:contain; display:block;">
                    </div>`
-                : `<div style="height:44px; width:44px; border-radius:999px; flex-shrink:0; overflow:hidden; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%); -webkit-print-color-adjust:exact; print-color-adjust:exact;">
+                : `<div style="height:44px; width:44px; flex-shrink:0; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#1172C2 0%,#16A4DD 55%,#28D4EC 100%); border-radius:8px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">
                     <svg width="44" height="44" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="display:block; width:44px; height:44px;">
                         <path d="M41 79 C28 50 38 18 76 12 C60 22 49 38 41 79 Z" fill="#ffffff"/>
                         <path d="M18 59 C43 74 75 61 88 22 C83 51 64 73 36 69 C28 68 22 63 18 59 Z" fill="#ffffff"/>
