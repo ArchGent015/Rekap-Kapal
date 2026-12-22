@@ -754,7 +754,7 @@
             selectedBoatId: 'MCB01',
             selectedTripId: null,
             sidebarCollapsed: false,
-            sidebarDropdowns: { 'master-kapal': false, 'pengaturan': false },
+            sidebarDropdowns: { 'buku-kas': false, 'master-kapal': false, 'pengaturan': false },
             tripFilterBoat: 'ALL',
             tripFilterStatus: 'ALL',
             tripSearch: '',
@@ -992,6 +992,7 @@
                     }
                     batch.set(col.doc('trips'), { data: db.trips, updatedAt: ts, updatedBy: uid });
                     batch.set(col.doc('cashbook'), { data: db.cashbook || [], updatedAt: ts, updatedBy: uid });
+                    batch.set(col.doc('maintCashbook'), { data: db.maintCashbook || [], updatedAt: ts, updatedBy: uid });
                     batch.set(col.doc('logs'), { data: (db.logs || []).slice(0, 100), updatedAt: ts, updatedBy: uid });
                     await batch.commit();
                     cloudState.syncStatus = 'synced';
@@ -1275,7 +1276,7 @@
             cloudState.unsubscribers.forEach(fn => { try { fn(); } catch (e) {} });
             cloudState.unsubscribers = [];
             const col = fbDb.collection('koperasi');
-            const sections = ['settings', 'boats', 'trips', 'books', 'cashbook', 'logs'];
+            const sections = ['settings', 'boats', 'trips', 'books', 'cashbook', 'maintCashbook', 'logs'];
             sections.forEach(key => {
                 const unsub = col.doc(key).onSnapshot(snap => {
                     if (snap.exists && snap.data() && snap.data().data !== undefined) {
@@ -1528,19 +1529,20 @@
                 boatLedgers[boat.id] = bl;
             });
 
-            // Selaraskan boatLedgers & grand dengan metode Tutup Buku Gabungan + Defisit Terbawa
-            const { bookCalcMap, nextCarryByGroup } = computeBookLedgers(tripCalcMap);
+            // Selaraskan boatLedgers & grand dengan metode Tutup Buku Gabungan + Defisit Terbawa (termasuk Dana Maintenance)
+            const { bookCalcMap, nextCarryByGroup, nextMaintCarryByGroup } = computeBookLedgers(tripCalcMap);
             db.boats.forEach(boat => {
                 const bl = boatLedgers[boat.id];
                 const boatBooks = Object.values(bookCalcMap).filter(bc => bc.groupKey === boat.id);
                 const initialDef = Math.max(0, Number(boat.initialDeficit) || 0);
+                const initialMaintDef = Math.max(0, Number(boat.initialMaintDeficit) || 0);
 
                 let abkShareTotal = boatBooks.reduce((a, bc) => a + bc.abkShare, 0);
                 let abkNetTotal = boatBooks.reduce((a, bc) => a + bc.abkPayout, 0);
                 let maintShareTotal = boatBooks.reduce((a, bc) => a + bc.maintShare, 0);
-                let maintNetTotal = boatBooks.reduce((a, bc) => a + bc.maintBalance, 0);
                 let coopTotal = boatBooks.reduce((a, bc) => a + bc.coopShare, 0);
                 let activeDeficit = nextCarryByGroup[boat.id] || 0;
+                let activeMaintDef = nextMaintCarryByGroup[boat.id] || 0;
 
                 const openTrips = bl.trips.filter(c => c.trip.status === 'OPEN' || !c.trip.bookId);
                 if (openTrips.length > 0) {
@@ -1549,28 +1551,31 @@
                     const openKasbon = openTrips.reduce((a, c) => a + c.kasbonThis, 0);
                     const openMaintCost = openTrips.reduce((a, c) => a + c.maintThis, 0);
                     const openNet = (openSales - openExp) - activeDeficit;
+                    let openMaintShare = 0;
                     if (openNet > 0) {
                         const osAbk = Math.round(openNet * abkRate);
-                        const osMaint = Math.round(openNet * maintRate);
-                        const osCoop = openNet - osAbk - osMaint;
+                        openMaintShare = Math.round(openNet * maintRate);
+                        const osCoop = openNet - osAbk - openMaintShare;
                         abkShareTotal += osAbk;
                         abkNetTotal += Math.max(0, osAbk - openKasbon);
-                        maintShareTotal += osMaint;
-                        maintNetTotal += Math.max(0, osMaint - openMaintCost);
+                        maintShareTotal += openMaintShare;
                         coopTotal += osCoop;
                         activeDeficit = 0;
                     } else {
                         activeDeficit = Math.abs(openNet);
                     }
+                    const openMaintBal = openMaintShare - openMaintCost - activeMaintDef;
+                    activeMaintDef = openMaintBal < 0 ? Math.abs(openMaintBal) : 0;
                 }
 
                 bl.netRaw = (bl.totalSales - bl.totalExpenses) - initialDef;
                 bl.abkShare = abkShareTotal;
                 bl.abkNet = abkNetTotal;
                 bl.maintShare = maintShareTotal;
-                bl.maintNet = maintNetTotal;
+                bl.maintNet = maintShareTotal - bl.maintCost - initialMaintDef;
                 bl.coopShare = coopTotal;
                 bl.currentDeficit = activeDeficit;
+                bl.currentMaintDeficit = activeMaintDef;
 
                 grand.totalSales += bl.totalSales;
                 grand.totalExpenses += bl.totalExpenses;
@@ -1598,6 +1603,7 @@
                 .sort((a, b) => (a.closedAt || '').localeCompare(b.closedAt || '') || String(a.id).localeCompare(String(b.id)));
 
             const carryByGroup = {};
+            const carryMaintByGroup = {};
             const bookCalcMap = {};
 
             const getInitialCarry = (groupKey) => {
@@ -1605,15 +1611,19 @@
                 const boat = (db.boats || []).find(b => b.id === groupKey);
                 return Math.max(0, Number(boat?.initialDeficit) || 0);
             };
+            const getInitialMaintCarry = (groupKey) => {
+                if (groupKey === 'MULTI') return 0;
+                const boat = (db.boats || []).find(b => b.id === groupKey);
+                return Math.max(0, Number(boat?.initialMaintDeficit) || 0);
+            };
 
             booksChrono.forEach(book => {
                 const items = (book.tripIds || []).map(id => tripCalcMap[id]).filter(Boolean);
                 const uniqueBoatIds = [...new Set(items.map(c => c.boat.id))];
                 const groupKey = uniqueBoatIds.length === 1 ? uniqueBoatIds[0] : 'MULTI';
 
-                if (!(groupKey in carryByGroup)) {
-                    carryByGroup[groupKey] = getInitialCarry(groupKey);
-                }
+                if (!(groupKey in carryByGroup)) carryByGroup[groupKey] = getInitialCarry(groupKey);
+                if (!(groupKey in carryMaintByGroup)) carryMaintByGroup[groupKey] = getInitialMaintCarry(groupKey);
 
                 const totalSales = items.reduce((a, c) => a + c.totalSales, 0);
                 const ops = items.reduce((a, c) => a + (Number(c.trip.opsCost) || 0), 0);
@@ -1638,9 +1648,14 @@
                 }
 
                 const abkPayout = Math.max(0, abkShare - totalKasbon);
-                const maintBalance = Math.max(0, maintShare - totalMaintCost);
+
+                // Dana Maintenance bertanda (boleh minus) & defisit terbawa ke Tutup Buku berikutnya
+                const carryInMaint = carryMaintByGroup[groupKey] || 0;
+                const maintBalance = maintShare - totalMaintCost - carryInMaint;
+                const carryOutMaint = maintBalance < 0 ? Math.abs(maintBalance) : 0;
 
                 carryByGroup[groupKey] = carryOutDeficit;
+                carryMaintByGroup[groupKey] = carryOutMaint;
 
                 bookCalcMap[book.id] = {
                     book,
@@ -1661,20 +1676,23 @@
                     abkPayout,
                     maintShare,
                     totalMaintCost,
+                    carryInMaint,
                     maintBalance,
+                    carryOutMaint,
                     coopShare
                 };
             });
 
             const nextCarryByGroup = { ...carryByGroup };
+            const nextMaintCarryByGroup = { ...carryMaintByGroup };
             (db.boats || []).forEach(b => {
-                if (!(b.id in nextCarryByGroup)) {
-                    nextCarryByGroup[b.id] = Math.max(0, Number(b.initialDeficit) || 0);
-                }
+                if (!(b.id in nextCarryByGroup)) nextCarryByGroup[b.id] = Math.max(0, Number(b.initialDeficit) || 0);
+                if (!(b.id in nextMaintCarryByGroup)) nextMaintCarryByGroup[b.id] = Math.max(0, Number(b.initialMaintDeficit) || 0);
             });
             if (!('MULTI' in nextCarryByGroup)) nextCarryByGroup.MULTI = 0;
+            if (!('MULTI' in nextMaintCarryByGroup)) nextMaintCarryByGroup.MULTI = 0;
 
-            return { bookCalcMap, nextCarryByGroup };
+            return { bookCalcMap, nextCarryByGroup, nextMaintCarryByGroup };
         }
 
         // Rekapitulasi Keuangan Armada sesuai metode Tutup Buku Gabungan + Defisit Terbawa
@@ -1751,6 +1769,7 @@
 
         function navigate(view, params = {}) {
             ui.view = view;
+            if (view === 'buku-kas' || view === 'kas-maintenance') ui.sidebarDropdowns['buku-kas'] = true;
             if (params.boatId) ui.selectedBoatId = params.boatId;
             if (params.tripId) ui.selectedTripId = params.tripId;
             const sb = document.getElementById('sidebar');
@@ -1804,7 +1823,16 @@
                         { id: 'trip', label: 'Pencatatan Trip', badge: db.trips.length, icon: ICONS.receipt },
                         { id: 'rekapitulasi', label: 'Rekapitulasi', icon: ICONS.chart },
                         { id: 'tutup-buku', label: 'Tutup Buku', icon: ICONS.book },
-                        { id: 'buku-kas', label: 'Buku Kas Umum', icon: ICONS.cashbook }
+                        {
+                            id: 'buku-kas',
+                            label: 'Buku Kas',
+                            icon: ICONS.cashbook,
+                            chevron: true,
+                            children: [
+                                { label: 'Kas Umum', action: "navigate('buku-kas')" },
+                                { label: 'Kas Maintenance', action: "navigate('kas-maintenance')" }
+                            ]
+                        }
                     ]
                 },
                 {
@@ -1843,7 +1871,7 @@
                     </div>
                     <div class="space-y-1">
                         ${g.items.map(it => {
-                            const active = ui.view === it.id || (it.id === 'trip' && ui.view === 'trip-detail');
+                            const active = ui.view === it.id || (it.id === 'trip' && ui.view === 'trip-detail') || (it.id === 'buku-kas' && ui.view === 'kas-maintenance');
                             const isOpen = !!ui.sidebarDropdowns[it.id];
                             return `
                             <div>
@@ -2003,6 +2031,7 @@
                     </div>
                 </div>
 
+                ${combinedCashBannerHTML()}
                 <!-- Grafik + Posisi Bagi Hasil -->
                 <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-5">
                     <div class="mcb-card p-4 sm:p-5 xl:col-span-2 min-w-0 overflow-hidden">
@@ -2774,6 +2803,39 @@
             `;
         }
 
+        function calcCombinedCashSummary() {
+            const sumList = (arr) => {
+                const list = Array.isArray(arr) ? arr : [];
+                const totalIn = list.filter(x => x.type === 'IN').reduce((a, b) => a + (Number(b.amount) || 0), 0);
+                const totalOut = list.filter(x => x.type === 'OUT').reduce((a, b) => a + (Number(b.amount) || 0), 0);
+                return { totalIn, totalOut, balance: totalIn - totalOut };
+            };
+            const umum = sumList(db.cashbook);
+            const maint = sumList(db.maintCashbook);
+            return {
+                umum,
+                maint,
+                combinedBalance: umum.balance + maint.balance
+            };
+        }
+
+        function combinedCashBannerHTML() {
+            const { umum, maint, combinedBalance } = calcCombinedCashSummary();
+            return `
+                <div class="mcb-card p-3.5 mb-4 bg-gradient-to-r from-[#055178]/5 via-white to-amber-50/40 border border-slate-200/90 flex flex-col md:flex-row md:items-center justify-between gap-3 text-[12px]">
+                    <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                        <span class="font-bold text-slate-800 uppercase tracking-wide text-[11px]">Ringkasan Kas Gabungan</span>
+                        <span class="text-slate-600">Kas Umum: <b class="tabular-nums ${umum.balance < 0 ? 'text-rose-600' : 'text-[#055178]'}">${formatRp(umum.balance)}</b></span>
+                        <span class="text-slate-600">Kas Maintenance: <b class="tabular-nums ${maint.balance < 0 ? 'text-rose-600' : 'text-amber-700'}">${formatRp(maint.balance)}</b></span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span class="text-slate-500 font-semibold">Total Kas Riil:</span>
+                        <span class="px-2.5 py-1 rounded-lg font-extrabold tabular-nums text-[13px] ${combinedBalance < 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-[#055178] text-white'}">${formatRp(combinedBalance)}</span>
+                    </div>
+                </div>
+            `;
+        }
+
         function renderBukuKas(container) {
             const list = [...(db.cashbook || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             const totalIn = list.filter(x => x.type === 'IN').reduce((a, b) => a + (Number(b.amount)||0), 0);
@@ -2781,6 +2843,7 @@
             const balance = totalIn - totalOut;
 
             container.innerHTML = `
+                ${combinedCashBannerHTML()}
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
                     <div class="mcb-card p-4 border-l-4 border-l-emerald-600">
                         <div class="text-[11px] font-semibold uppercase text-slate-500">Total Pemasukan</div>
@@ -2857,6 +2920,130 @@
                     </div>
                 </div>
             `;
+        }
+
+        function renderKasMaintenance(container) {
+            const list = [...(db.maintCashbook || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '') || String(b.id).localeCompare(String(a.id)));
+            const totalIn = list.filter(x => x.type === 'IN').reduce((a, b) => a + (Number(b.amount)||0), 0);
+            const totalOut = list.filter(x => x.type === 'OUT').reduce((a, b) => a + (Number(b.amount)||0), 0);
+            const balance = totalIn - totalOut;
+
+            container.innerHTML = `
+                ${combinedCashBannerHTML()}
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+                    <div class="mcb-card p-4 border-l-4 border-l-emerald-600">
+                        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Pemasukan Maint.</div>
+                        <div class="text-lg font-bold text-emerald-700 mt-1 tabular-nums">${formatRp(totalIn)}</div>
+                    </div>
+                    <div class="mcb-card p-4 border-l-4 border-l-rose-600">
+                        <div class="text-[11px] font-semibold uppercase text-slate-500">Total Pengeluaran Maint.</div>
+                        <div class="text-lg font-bold text-rose-600 mt-1 tabular-nums">${formatRp(totalOut)}</div>
+                    </div>
+                    <div class="mcb-card p-4 border-l-4 ${balance < 0 ? 'border-l-rose-600 bg-rose-50/40' : 'border-l-amber-500'}">
+                        <div class="text-[11px] font-semibold uppercase text-slate-500">Saldo Dana Maintenance</div>
+                        <div class="text-lg font-bold mt-1 tabular-nums ${balance < 0 ? 'text-rose-700' : 'text-amber-700'}">${formatRp(balance)}</div>
+                        ${balance < 0 ? `<div class="text-[10.5px] font-semibold text-rose-600 mt-0.5">Defisit terbawa ke Tutup Buku berikutnya</div>` : ''}
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                    <form onsubmit="submitMaintCashbook(event)" class="mcb-card p-5 space-y-3 text-[12.5px]">
+                        <h3 class="text-[15px] font-bold text-slate-900">Catat Transaksi Maintenance</h3>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Tanggal</label>
+                            <input type="date" name="date" required value="${new Date().toISOString().slice(0,10)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Jenis</label>
+                            <select name="type" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                                <option value="OUT">Pengeluaran Servis / Alat (-)</option>
+                                <option value="IN">Pemasukan / Tambahan Dana (+)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Kategori</label>
+                            <input name="category" required placeholder="Contoh: Ganti Oli / Suku Cadang / Dok" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Uraian</label>
+                            <input name="desc" required placeholder="Keterangan transaksi maintenance" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-semibold mb-1 text-slate-700">Nominal (Rp)</label>
+                            <input name="amount" type="text" inputmode="numeric" required oninput="formatRpSimpleEl(this)" placeholder="Rp 0" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white tabular-nums">
+                        </div>
+                        <button type="submit" class="w-full py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition">Simpan Transaksi</button>
+                    </form>
+
+                    <div class="mcb-card overflow-hidden xl:col-span-2">
+                        <div class="px-5 py-3.5 border-b border-slate-100 font-bold text-slate-900">Riwayat Buku Kas Dana Maintenance</div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse min-w-[600px] text-[12.5px]">
+                                <thead>
+                                    <tr class="mcb-table-head border-b border-slate-200 font-bold text-slate-600 text-[11px] uppercase">
+                                        <th class="px-4 py-3">Tanggal</th>
+                                        <th class="px-3 py-3">Kategori &amp; Uraian</th>
+                                        <th class="px-3 py-3 text-right">Nominal</th>
+                                        <th class="px-4 py-3 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100">
+                                    ${list.length === 0 ? `<tr><td colspan="4" class="p-8 text-center text-slate-400">Belum ada transaksi dana maintenance.</td></tr>` : list.map(item => `
+                                        <tr class="hover:bg-slate-50/70">
+                                            <td class="px-4 py-3 text-slate-600">${formatDate(item.date)}</td>
+                                            <td class="px-3 py-3">
+                                                <div class="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">${esc(item.category)}${item.bookId ? `<span class="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800">Otomatis Tutup Buku</span>` : ''}</div>
+                                                <div class="text-[11.5px] text-slate-500">${esc(item.desc)}</div>
+                                            </td>
+                                            <td class="px-3 py-3 text-right font-bold tabular-nums ${item.type === 'IN' ? 'text-emerald-700' : 'text-rose-600'}">${item.type === 'IN' ? '+' : '-'}${formatRp(item.amount)}</td>
+                                            <td class="px-4 py-3 text-right">
+                                                <button onclick="deleteMaintCashbook('${item.id}')" class="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 transition" title="Hapus">${ICONS.trash}</button>
+                                            </td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function submitMaintCashbook(ev) {
+            ev.preventDefault();
+            const fd = new FormData(ev.target);
+            const amount = parseRpInput(fd.get('amount'));
+            if (amount <= 0) { showToast('Nominal transaksi harus lebih dari 0.', 'warning'); return; }
+            if (!Array.isArray(db.maintCashbook)) db.maintCashbook = [];
+            const type = String(fd.get('type'));
+            const category = String(fd.get('category')).trim();
+            db.maintCashbook.push({
+                id: genId('MCB'),
+                date: String(fd.get('date')),
+                type,
+                category,
+                desc: String(fd.get('desc')).trim(),
+                amount
+            });
+            logActivity('Kas Maintenance', `${type === 'IN' ? '+' : '-'}${formatRp(amount)} — ${category}`);
+            saveDB();
+            showToast('Transaksi Kas Maintenance berhasil dicatat.', 'success');
+            renderApp();
+        }
+
+        function deleteMaintCashbook(id) {
+            confirmDialog({
+                title: 'Hapus Transaksi Maintenance?',
+                message: 'Transaksi ini akan dihapus dari Buku Kas Dana Maintenance.',
+                confirmLabel: 'Ya, Hapus',
+                danger: true,
+                onConfirm: () => {
+                    db.maintCashbook = (db.maintCashbook || []).filter(x => x.id !== id);
+                    saveDB();
+                    showToast('Transaksi maintenance dihapus.', 'info');
+                    renderApp();
+                }
+            });
         }
 
         function submitCashbook(ev) {
@@ -3716,8 +3903,7 @@
             });
             if (fd.get('autoCashbook')) {
                 const bc = computeBookLedgers().bookCalcMap[bookId];
-                const totalCoop = bc ? bc.coopShare : 0;
-                if (totalCoop > 0) {
+                if (bc && bc.coopShare > 0) {
                     if (!Array.isArray(db.cashbook)) db.cashbook = [];
                     db.cashbook.push({
                         id: genId('CB'),
@@ -3726,8 +3912,33 @@
                         type: 'IN',
                         category: `Hak Koperasi ${db.settings.coopPct}%`,
                         desc: `Setoran otomatis dari ${title} (${tripIds.length} trip)`,
-                        amount: totalCoop
+                        amount: bc.coopShare
                     });
+                }
+                if (bc && (bc.maintShare > 0 || bc.totalMaintCost > 0)) {
+                    if (!Array.isArray(db.maintCashbook)) db.maintCashbook = [];
+                    if (bc.maintShare > 0) {
+                        db.maintCashbook.push({
+                            id: genId('MCB'),
+                            bookId,
+                            date: closedAt,
+                            type: 'IN',
+                            category: `Dana Maintenance ${db.settings.maintPct}%`,
+                            desc: `Alokasi otomatis dari ${title} (${tripIds.length} trip)`,
+                            amount: bc.maintShare
+                        });
+                    }
+                    if (bc.totalMaintCost > 0) {
+                        db.maintCashbook.push({
+                            id: genId('MCB'),
+                            bookId,
+                            date: closedAt,
+                            type: 'OUT',
+                            category: 'Biaya Servis / Alat Mesin',
+                            desc: `Pengeluaran maintenance otomatis dari ${title} (${tripIds.length} trip)`,
+                            amount: bc.totalMaintCost
+                        });
+                    }
                 }
             }
             logActivity('Tutup Buku', `${title} (${tripIds.length} trip)`);
@@ -3965,6 +4176,9 @@
                     if (Array.isArray(db.cashbook) && linkedEntries.length > 0) {
                         db.cashbook = db.cashbook.filter(cb => !isCashbookLinkedToBook(cb, book));
                     }
+                    if (Array.isArray(db.maintCashbook)) {
+                        db.maintCashbook = db.maintCashbook.filter(cb => cb.bookId !== book.id);
+                    }
                     logActivity('Buka Tutup Buku', `${book.title}`);
                     db.books = db.books.filter(b => b.id !== bookId);
                     saveDB();
@@ -4001,7 +4215,8 @@
                 abk: bc.abkPayout,
                 maintShare: bc.maintShare,
                 maintCost: bc.totalMaintCost,
-                maintIn: 0,
+                maintIn: bc.carryInMaint || 0,
+                maintOut: bc.carryOutMaint || 0,
                 maint: bc.maintBalance,
                 coop: bc.coopShare
             };
@@ -4095,7 +4310,9 @@
                         <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:3px; margin-bottom:4px;">Dana Maintenance (${db.settings.maintPct}%)</div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Hak Dana Maint.</span><span>${formatRp(sum.maintShare)}</span></div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Biaya Servis / Alat</span><span>-${formatRp(sum.maintCost)}</span></div>
-                        <div style="display:flex; justify-content:space-between; font-weight:800; border-top:1px solid #0f172a; margin-top:4px; padding-top:3px;"><span>Saldo Maint.</span><span>${formatRp(sum.maint)}</span></div>
+                        ${sum.maintIn > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:2px; color:#991b1b;"><span>Defisit Maint. Sblm</span><span>-${formatRp(sum.maintIn)}</span></div>` : ''}
+                        <div style="display:flex; justify-content:space-between; font-weight:800; border-top:1px solid #0f172a; margin-top:4px; padding-top:3px; ${sum.maint < 0 ? 'color:#991b1b;' : ''}"><span>Saldo Maint.</span><span>${formatRp(sum.maint)}</span></div>
+                        ${sum.maintOut > 0 ? `<div style="display:flex; justify-content:space-between; font-size:6.8pt; color:#991b1b; margin-top:2px;"><span>Defisit Maint. Terbawa</span><span>${formatRp(sum.maintOut)}</span></div>` : ''}
                     </div>
                     <div style="border:1px solid #94a3b8; background:#ffffff; border-radius:4px; padding:8px 10px;">
                         <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:3px; margin-bottom:4px;">Hak Koperasi (${db.settings.coopPct}%)</div>
@@ -4427,6 +4644,7 @@
                 rekapitulasi: ['Rekapitulasi Keuangan', 'Ringkasan gabungan penjualan, biaya, carry-over, dan bagi hasil per kapal maupun per bulan'],
                 'tutup-buku': ['Tutup Buku Periode', 'Rekapitulasi multi-trip, bagi hasil akhir, dan arsip laporan resmi'],
                 'buku-kas': ['Buku Kas Umum Koperasi', 'Catat pemasukan hak koperasi & pengeluaran operasional kantor'],
+                'kas-maintenance': ['Buku Kas Dana Maintenance', 'Pemasukan jatah maintenance, pengeluaran servis/alat, & saldo minus terbawa'],
                 'master-kapal': ['Master Data Kapal', 'Tambah unit kapal baru, edit profil, kapasitas, nahkoda, dan saldo awal migrasi'],
                 pengaturan: ['Pengaturan Koperasi', 'Atur persentase bagi hasil, identitas laporan, dan kebijakan akuntansi']
             }[ui.view] || ['Marindo Citra Bahari', ''];
@@ -4450,6 +4668,7 @@
                 case 'rekapitulasi': renderRekapitulasi(container, ledgerData); break;
                 case 'tutup-buku': renderTutupBuku(container, ledgerData); break;
                 case 'buku-kas': renderBukuKas(container, ledgerData); break;
+                case 'kas-maintenance': renderKasMaintenance(container); break;
                 case 'master-kapal': renderMasterKapal(container, ledgerData); break;
                 case 'pengaturan': renderPengaturan(container); break;
                 default: renderDashboard(container, ledgerData);
