@@ -3123,11 +3123,42 @@
                 const items = Array.isArray(t.kasbonItems) ? t.kasbonItems : [];
                 const tDate = t.endDate || t.startDate || '';
                 const boatLabel = boatMap[t.boatId] ? (boatMap[t.boatId].shortName || boatMap[t.boatId].name) : t.boatId;
-                items.forEach((it, idx) => {
-                    const amt = Number(it.amount) || 0;
-                    if (amt <= 0) return;
-                    const nm = String(it.name || '').trim() || 'ABK (Tanpa Nama)';
-                    const p = ensurePerson(nm, t.boatId, '');
+                const validItems = items.filter(it => (Number(it.amount) || 0) > 0);
+
+                if (validItems.length > 0) {
+                    validItems.forEach((it, idx) => {
+                        const amt = Number(it.amount) || 0;
+                        const nm = String(it.name || '').trim() || boatLabel;
+                        const roleHint = String(it.name || '').trim() ? (it.role || '') : 'Kapal';
+                        const p = ensurePerson(nm, t.boatId, roleHint);
+                        p.tripTotal += amt;
+                        if (t.abkPaid) p.tripPaid += amt;
+                        else p.tripUnpaid += amt;
+                        p.count += 1;
+                        if (tDate && tDate >= p.lastDate) {
+                            p.lastDate = tDate;
+                            p.boatId = t.boatId;
+                            p.boatLabel = boatLabel;
+                        }
+                        history.push({
+                            id: `${t.id}-KB-${idx}`,
+                            source: 'TRIP',
+                            tripId: t.id,
+                            tripNo: t.tripNo,
+                            date: tDate,
+                            boatId: t.boatId,
+                            boatLabel,
+                            name: p.name,
+                            role: p.role,
+                            type: 'KASBON',
+                            amount: amt,
+                            paid: !!t.abkPaid,
+                            notes: `Kasbon Trip ${t.tripNo}${t.abkPaid ? ' (Lunas Potong Bagi Hasil)' : ''}`
+                        });
+                    });
+                } else if ((Number(t.kasbonAbk) || 0) > 0) {
+                    const amt = Number(t.kasbonAbk) || 0;
+                    const p = ensurePerson(boatLabel, t.boatId, 'Kapal');
                     p.tripTotal += amt;
                     if (t.abkPaid) p.tripPaid += amt;
                     else p.tripUnpaid += amt;
@@ -3138,7 +3169,7 @@
                         p.boatLabel = boatLabel;
                     }
                     history.push({
-                        id: `${t.id}-KB-${idx}`,
+                        id: `${t.id}-KB-TOTAL`,
                         source: 'TRIP',
                         tripId: t.id,
                         tripNo: t.tripNo,
@@ -3150,9 +3181,9 @@
                         type: 'KASBON',
                         amount: amt,
                         paid: !!t.abkPaid,
-                        notes: `Kasbon Trip ${t.tripNo}${t.abkPaid ? ' (Lunas Potong Bagi Hasil)' : ''}`
+                        notes: `Kasbon Trip ${t.tripNo} (Kolektif Kapal)${t.abkPaid ? ' (Lunas Potong Bagi Hasil)' : ''}`
                     });
-                });
+                }
             });
 
             // Source 2: Pencatatan Kasbon Mandiri / Pelunasan
@@ -3788,23 +3819,27 @@
             updateTripModalSummary();
         }
         function refreshCrewDatalist(boatId) {
-            const boat = db.boats.find(b => b.id === boatId);
+            const known = getAllKnownCrewAndCaptains(boatId || 'ALL');
             const dl = document.getElementById('mcb-crew-datalist');
             if (dl) {
-                dl.innerHTML = (boat?.crewList || []).map(n => `<option value="${esc(n)}"></option>`).join('');
+                dl.innerHTML = known.map(k => `<option value="${esc(k.name)}">${esc(k.role)}</option>`).join('');
             }
-            document.querySelectorAll('#kasbon-rows select[name="kasbonCrewSelect"]').forEach(sel => {
-                const currentVal = sel.value;
-                sel.innerHTML = `<option value="">-- Pilih ABK --</option>` +
-                    (boat?.crewList || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-                if (currentVal && (boat?.crewList || []).includes(currentVal)) sel.value = currentVal;
+            const boat = db.boats.find(b => b.id === boatId);
+            const boatLabel = boat ? (boat.shortName || boat.name) : 'Kapal';
+            document.querySelectorAll('#kasbon-rows .kasbon-row input[name="kasbonName"]').forEach(inp => {
+                inp.placeholder = `Nama ABK/Nahkoda (kosong = ${boatLabel})`;
             });
         }
-        function onKasbonCrewSelect(sel) {
-            const row = sel.closest('.kasbon-row');
+        function onKasbonRowNameInput(inp) {
+            const row = inp.closest('.kasbon-row');
             if (!row) return;
-            const inp = row.querySelector('input[name="kasbonName"]');
-            if (inp && sel.value) inp.value = sel.value;
+            const val = String(inp.value || '').trim().toLowerCase();
+            if (!val) return;
+            const boatId = document.querySelector('#form-trip select[name="boatId"]')?.value || 'ALL';
+            const match = getAllKnownCrewAndCaptains('ALL').find(k => k.name.toLowerCase() === val && (boatId === 'ALL' || !k.boatId || k.boatId === boatId))
+                || getAllKnownCrewAndCaptains('ALL').find(k => k.name.toLowerCase() === val);
+            const roleSel = row.querySelector('select[name="kasbonRole"]');
+            if (match && roleSel) roleSel.value = match.role === 'Nahkoda' ? 'Nahkoda' : 'ABK';
         }
         function updateTripModalSummary() {
             const f = document.getElementById('form-trip');
@@ -4029,16 +4064,20 @@
                         </div>
 
                         <div class="p-3.5 rounded-xl bg-sky-50/40 border border-sky-200/80 border-l-4 border-l-sky-500 space-y-3">
-                            <div><label class="block font-semibold mb-1 text-slate-700">Total Kasbon ABK (Rp)</label><input name="kasbonAbk" type="text" inputmode="numeric" value="${formatRpFieldValue(trip?.kasbonAbk)}" oninput="formatRpSimpleEl(this); updateTripModalSummary()" placeholder="Rp 0" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white tabular-nums"></div>
+                            <div>
+                                <label class="block font-semibold mb-1 text-slate-700">Total Kasbon ABK &amp; Nahkoda (Rp)</label>
+                                <input name="kasbonAbk" type="text" inputmode="numeric" value="${formatRpFieldValue(trip?.kasbonAbk)}" oninput="formatRpSimpleEl(this); updateTripModalSummary()" placeholder="Rp 0" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white tabular-nums">
+                                <p class="text-[11px] text-slate-500 mt-1">Otomatis tersinkron ke menu <b>Kasbon ABK &amp; Nahkoda</b>. Jika nama tidak diisi, tercatat atas nama kapal.</p>
+                            </div>
                             <div class="pt-2 border-t border-sky-200/70 space-y-2">
                                 <div class="flex items-center justify-between">
-                                    <span class="font-bold text-sky-900">Rincian Kasbon per ABK (Opsional)</span>
-                                    <button type="button" onclick="document.getElementById('kasbon-rows').insertAdjacentHTML('beforeend', addKasbonRowHTML())" class="text-[11.5px] font-semibold text-sky-700 hover:underline">+ Tambah Nama ABK</button>
+                                    <span class="font-bold text-sky-900">Rincian Kasbon ABK / Nahkoda (Opsional)</span>
+                                    <button type="button" onclick="document.getElementById('kasbon-rows').insertAdjacentHTML('beforeend', addKasbonRowHTML())" class="text-[11.5px] font-semibold text-sky-700 hover:underline">+ Tambah Kasbon</button>
                                 </div>
                                 <div id="kasbon-rows" class="space-y-2">${kasbonItems.map(k => addKasbonRowHTML(k)).join('')}</div>
                             </div>
                             <div class="flex items-center justify-between pt-2 border-t border-sky-200/80 text-[12.5px]">
-                                <span class="font-semibold text-sky-800">Total Kasbon ABK</span>
+                                <span class="font-semibold text-sky-800">Total Kasbon ABK &amp; Nahkoda</span>
                                 <span id="modal-total-kasbon" class="font-bold text-sky-900 tabular-nums">Rp 0</span>
                             </div>
                         </div>
@@ -4103,12 +4142,21 @@
                 otherCost = expenseItems.filter(e => e.category !== 'Operasional' && e.category !== 'Ongkos Kapal').reduce((a, b) => a + b.amount, 0);
             }
 
+            const selectedBoatForKb = db.boats.find(b => b.id === String(fd.get('boatId')));
+            const boatKasbonDefaultName = selectedBoatForKb ? (selectedBoatForKb.shortName || selectedBoatForKb.name) : 'Kapal';
+            const kasbonRoles = fd.getAll('kasbonRole');
             const kasbonNames = fd.getAll('kasbonName');
             const kasbonAmounts = fd.getAll('kasbonAmount');
-            const kasbonItems = kasbonNames.map((n, i) => ({
-                name: String(n).trim(),
-                amount: parseRpInput(kasbonAmounts[i])
-            })).filter(k => k.name || k.amount > 0);
+            const kasbonItems = kasbonNames.map((n, i) => {
+                const rawName = String(n || '').trim();
+                const amount = parseRpInput(kasbonAmounts[i]);
+                if (amount <= 0 && !rawName) return null;
+                return {
+                    name: rawName || boatKasbonDefaultName,
+                    role: rawName ? String(kasbonRoles[i] || 'ABK') : 'Kapal',
+                    amount
+                };
+            }).filter(k => k && k.amount > 0);
 
             let kasbonAbk = parseRpInput(fd.get('kasbonAbk'));
             if (kasbonItems.length > 0) {
@@ -4204,26 +4252,23 @@
             `;
         }
 
-        function addKasbonRowHTML(k = { name: '', amount: '' }) {
+        function addKasbonRowHTML(k = { name: '', role: 'ABK', amount: '' }) {
             const boatId = document.querySelector('#form-trip select[name="boatId"]')?.value || db.boats[0]?.id;
             const boat = db.boats.find(b => b.id === boatId);
-            const crewList = boat?.crewList || [];
-            const crewOpts = crewList.map(n => `<option value="${esc(n)}"></option>`).join('');
-            const selectOpts = crewList.map(n => `<option value="${esc(n)}" ${k.name === n ? 'selected' : ''}>${esc(n)}</option>`).join('');
+            const boatLabel = boat ? (boat.shortName || boat.name) : 'Kapal';
+            const known = getAllKnownCrewAndCaptains(boatId || 'ALL');
+            const crewOpts = known.map(p => `<option value="${esc(p.name)}">${esc(p.role)}</option>`).join('');
+            const roleVal = (k.role === 'Nahkoda') ? 'Nahkoda' : 'ABK';
             return `
                 <div class="kasbon-row grid grid-cols-12 gap-2 items-center">
-                    ${crewList.length > 0 ? `
-                        <select name="kasbonCrewSelect" onchange="onKasbonCrewSelect(this)" class="mcb-select col-span-12 sm:col-span-3 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-[12px]">
-                            <option value="">-- Pilih ABK --</option>
-                            ${selectOpts}
-                        </select>
-                        <input name="kasbonName" list="mcb-crew-datalist" value="${esc(k.name)}" placeholder="Nama ABK / Nahkoda" class="col-span-7 sm:col-span-4 px-2.5 py-2 rounded-lg border border-slate-200 bg-white">
-                    ` : `
-                        <input name="kasbonName" list="mcb-crew-datalist" value="${esc(k.name)}" placeholder="Nama ABK / Nahkoda" class="col-span-7 px-2.5 py-2 rounded-lg border border-slate-200 bg-white">
-                    `}
+                    <select name="kasbonRole" class="mcb-select col-span-4 sm:col-span-3 px-2 py-2 rounded-lg border border-slate-200 bg-white text-[12px] font-medium">
+                        <option value="ABK" ${roleVal === 'ABK' ? 'selected' : ''}>ABK</option>
+                        <option value="Nahkoda" ${roleVal === 'Nahkoda' ? 'selected' : ''}>Nahkoda</option>
+                    </select>
+                    <input name="kasbonName" list="mcb-crew-datalist" value="${esc(k.name || '')}" oninput="onKasbonRowNameInput(this)" placeholder="Nama ABK/Nahkoda (kosong = ${esc(boatLabel)})" class="col-span-8 sm:col-span-4 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-[12px]">
                     <datalist id="mcb-crew-datalist">${crewOpts}</datalist>
-                    <input name="kasbonAmount" type="text" inputmode="numeric" value="${formatRpFieldValue(k.amount)}" oninput="formatRpSimpleEl(this); updateKasbonModalTotal()" placeholder="Rp 0" class="col-span-4 px-2.5 py-2 rounded-lg border border-slate-200 bg-white tabular-nums">
-                    <button type="button" onclick="this.parentElement.remove(); updateKasbonModalTotal()" class="col-span-1 h-9 rounded-lg text-rose-500 hover:bg-rose-100/70 flex items-center justify-center transition" title="Hapus baris">${ICONS.trash}</button>
+                    <input name="kasbonAmount" type="text" inputmode="numeric" value="${formatRpFieldValue(k.amount)}" oninput="formatRpSimpleEl(this); updateKasbonModalTotal()" placeholder="Rp 0" class="col-span-10 sm:col-span-4 px-2.5 py-2 rounded-lg border border-slate-200 bg-white tabular-nums text-[12px]">
+                    <button type="button" onclick="this.parentElement.remove(); updateKasbonModalTotal()" class="col-span-2 sm:col-span-1 h-9 rounded-lg text-rose-500 hover:bg-rose-100/70 flex items-center justify-center transition" title="Hapus baris">${ICONS.trash}</button>
                 </div>
             `;
         }
@@ -4761,9 +4806,14 @@
 
             document.getElementById('print-area').innerHTML = `
                 ${printHeaderHTML(
-                    boatRows.length === 1
-                        ? `${book.title.split('—')[0].trim().toUpperCase()} — ${boatRows[0].boat.name.toUpperCase()}`
-                        : book.title.toUpperCase(),
+                    (() => {
+                        const rawTitle = String(book.title || '').trim();
+                        if (boatRows.length !== 1) return rawTitle.toUpperCase();
+                        const bName = String(boatRows[0].boat.name || '').trim().toUpperCase();
+                        const baseTitle = rawTitle.split(/\s*[—–|]\s*/)[0].trim().toUpperCase();
+                        if (baseTitle.includes(bName)) return baseTitle;
+                        return `${baseTitle} — ${bName}`;
+                    })(),
                     `Ditutup: ${formatDate(book.closedAt)} • ${items.length} TRIP`
                 )}
 
