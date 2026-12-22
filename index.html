@@ -767,6 +767,7 @@
             kasbonBoat: 'ALL',
             kasbonStatus: 'ALL',
             kasbonSearch: '',
+            kasbonEditId: null,
             armadaStatusFilter: 'ALL'
         };
 
@@ -3501,8 +3502,10 @@
                 return true;
             });
 
+            const editEntry = ui.kasbonEditId ? (db.kasbonLedger || []).find(x => x.id === ui.kasbonEditId) : null;
+            if (ui.kasbonEditId && !editEntry) ui.kasbonEditId = null;
             const boatOptions = (db.boats || []).map(b => `<option value="${b.id}" ${ui.kasbonBoat === b.id ? 'selected' : ''}>${esc(b.shortName || b.name)} — ${esc(b.captain)}</option>`).join('');
-            const formBoatOptions = (db.boats || []).map(b => `<option value="${b.id}">${esc(b.shortName || b.name)} — ${esc(b.captain)}</option>`).join('');
+            const formBoatOptions = (db.boats || []).map(b => `<option value="${b.id}" ${editEntry && editEntry.boatId === b.id ? 'selected' : ''}>${esc(b.shortName || b.name)} — ${esc(b.captain)}</option>`).join('');
             const datalistOpts = getAllKnownCrewAndCaptains('ALL').map(k => `<option value="${esc(k.name)}">${esc(k.role)}${k.boatShort ? ' — ' + esc(k.boatShort) : ''}</option>`).join('');
 
             container.innerHTML = `
@@ -3527,52 +3530,58 @@
                 </div>
 
                 <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                    <form onsubmit="submitKasbonEntry(event)" class="mcb-card p-5 space-y-3 text-[12.5px] h-fit">
-                        <div>
-                            <h3 class="text-[15px] font-bold text-slate-900">Catat Kasbon / Pelunasan</h3>
-                            <p class="text-[11.5px] text-slate-500 mt-0.5">Untuk kasbon di luar trip atau cicilan pelunasan ABK & Nahkoda.</p>
+                    <form id="form-kasbon-entry" onsubmit="submitKasbonEntry(event)" class="mcb-card p-5 space-y-3 text-[12.5px] h-fit ${editEntry ? 'ring-2 ring-amber-400/70 bg-amber-50/20' : ''}">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <h3 class="text-[15px] font-bold text-slate-900">${editEntry ? 'Edit Catatan Kasbon' : 'Catat Kasbon / Pelunasan'}</h3>
+                                <p class="text-[11.5px] text-slate-500 mt-0.5">${editEntry ? 'Ubah data lalu klik <b>Simpan Perubahan</b>.' : 'Untuk kasbon di luar trip atau cicilan pelunasan ABK & Nahkoda.'}</p>
+                            </div>
+                            ${editEntry ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase shrink-0">Mode Edit</span>` : ''}
                         </div>
                         <datalist id="mcb-kasbon-people">${datalistOpts}</datalist>
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Tanggal</label>
-                            <input type="date" name="date" required value="${new Date().toISOString().slice(0,10)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                            <input type="date" name="date" required value="${editEntry ? esc(editEntry.date || new Date().toISOString().slice(0,10)) : new Date().toISOString().slice(0,10)}" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
                         </div>
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Jenis Transaksi</label>
                             <select name="type" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
-                                <option value="KASBON">Kasbon / Pinjaman Baru (+)</option>
-                                <option value="BAYAR">Pelunasan / Cicilan Kasbon (-)</option>
+                                <option value="KASBON" ${!editEntry || editEntry.type !== 'BAYAR' ? 'selected' : ''}>Kasbon / Pinjaman Baru (+)</option>
+                                <option value="BAYAR" ${editEntry && editEntry.type === 'BAYAR' ? 'selected' : ''}>Pelunasan / Cicilan Kasbon (-)</option>
                             </select>
                         </div>
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Nama ABK / Nahkoda</label>
-                            <input type="text" name="name" required list="mcb-kasbon-people" oninput="onKasbonFormNameInput(this)" placeholder="Pilih atau ketik nama" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                            <input type="text" name="name" required list="mcb-kasbon-people" value="${editEntry ? esc(editEntry.name || '') : ''}" oninput="onKasbonFormNameInput(this)" placeholder="Pilih atau ketik nama" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
                         </div>
                         <div class="grid grid-cols-2 gap-2">
                             <div>
                                 <label class="block font-semibold mb-1 text-slate-700">Peran</label>
                                 <select name="role" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
-                                    <option value="ABK">ABK</option>
-                                    <option value="Nahkoda">Nahkoda</option>
+                                    <option value="ABK" ${!editEntry || editEntry.role !== 'Nahkoda' ? 'selected' : ''}>ABK</option>
+                                    <option value="Nahkoda" ${editEntry && editEntry.role === 'Nahkoda' ? 'selected' : ''}>Nahkoda</option>
                                 </select>
                             </div>
                             <div>
                                 <label class="block font-semibold mb-1 text-slate-700">Unit Kapal</label>
                                 <select name="boatId" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">
-                                    <option value="">Umum</option>
+                                    <option value="" ${!editEntry || !editEntry.boatId ? 'selected' : ''}>Umum</option>
                                     ${formBoatOptions}
                                 </select>
                             </div>
                         </div>
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Nominal (Rp)</label>
-                            <input type="text" inputmode="numeric" name="amount" required placeholder="500.000" oninput="formatRpField(this)" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white tabular-nums font-semibold">
+                            <input type="text" inputmode="numeric" name="amount" required value="${editEntry ? formatRpFieldValue(editEntry.amount) : ''}" placeholder="500.000" oninput="formatRpField(this)" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white tabular-nums font-semibold">
                         </div>
                         <div>
                             <label class="block font-semibold mb-1 text-slate-700">Keterangan</label>
-                            <textarea name="notes" rows="2" placeholder="Contoh: Kasbon sebelum melaut / pelunasan tunai" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"></textarea>
+                            <textarea name="notes" rows="2" placeholder="Contoh: Kasbon sebelum melaut / pelunasan tunai" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white">${editEntry ? esc(editEntry.notes || '') : ''}</textarea>
                         </div>
-                        <button type="submit" class="w-full py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white font-semibold transition">Simpan Catatan Kasbon</button>
+                        <div class="flex items-center gap-2">
+                            <button type="submit" class="flex-1 py-2.5 rounded-lg bg-brand-700 hover:bg-brand-800 text-white font-semibold transition">${editEntry ? 'Simpan Perubahan' : 'Simpan Catatan Kasbon'}</button>
+                            ${editEntry ? `<button type="button" onclick="cancelKasbonEdit()" class="px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold transition">Batal</button>` : ''}
+                        </div>
                     </form>
 
                     <div class="xl:col-span-2 mcb-card overflow-hidden">
@@ -3680,7 +3689,10 @@
                                                 </td>
                                                 <td class="px-3 py-2.5 text-center whitespace-nowrap">
                                                     ${h.source === 'MANUAL'
-                                                        ? `<button type="button" onclick="deleteKasbonEntry('${h.id}')" title="Hapus" class="p-1 rounded text-rose-600 hover:bg-rose-50">${ICONS.trash}</button>`
+                                                        ? `<div class="inline-flex items-center gap-1">
+                                                            <button type="button" onclick="editKasbonEntry('${h.id}')" title="Edit" class="p-1 rounded text-amber-600 hover:bg-amber-50">${ICONS.edit}</button>
+                                                            <button type="button" onclick="deleteKasbonEntry('${h.id}')" title="Hapus" class="p-1 rounded text-rose-600 hover:bg-rose-50">${ICONS.trash}</button>
+                                                           </div>`
                                                         : (h.source === 'BOOK_CUT'
                                                             ? `<span class="text-[10.5px] font-semibold text-emerald-700">Otomatis</span>`
                                                             : `<div class="inline-flex items-center gap-1.5">
@@ -3699,6 +3711,23 @@
             `;
         }
 
+        function editKasbonEntry(id) {
+            const exists = (db.kasbonLedger || []).some(x => x.id === id);
+            if (!exists) return;
+            ui.kasbonEditId = id;
+            ui.kasbonTab = 'history';
+            renderApp();
+            setTimeout(() => {
+                const form = document.getElementById('form-kasbon-entry');
+                if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 50);
+        }
+
+        function cancelKasbonEdit() {
+            ui.kasbonEditId = null;
+            renderApp();
+        }
+
         function submitKasbonEntry(ev) {
             ev.preventDefault();
             const fd = new FormData(ev.target);
@@ -3710,10 +3739,26 @@
             const role = String(fd.get('role') || 'ABK');
             const boatId = String(fd.get('boatId') || '');
             const notes = String(fd.get('notes') || '').trim();
+            const date = String(fd.get('date') || new Date().toISOString().slice(0,10));
             if (!Array.isArray(db.kasbonLedger)) db.kasbonLedger = [];
+
+            if (ui.kasbonEditId) {
+                const idx = db.kasbonLedger.findIndex(x => x.id === ui.kasbonEditId);
+                if (idx >= 0) {
+                    db.kasbonLedger[idx] = { ...db.kasbonLedger[idx], date, type, name, role, boatId, amount, notes };
+                    logActivity('Edit Kasbon', `${name} (${role}) — ${type === 'BAYAR' ? '-' : '+'}${formatRp(amount)}`);
+                    ui.kasbonEditId = null;
+                    saveDB();
+                    showToast(`Perubahan kasbon ${name} berhasil disimpan.`, 'success');
+                    renderApp();
+                    return;
+                }
+                ui.kasbonEditId = null;
+            }
+
             db.kasbonLedger.push({
                 id: genId('KB'),
-                date: String(fd.get('date') || new Date().toISOString().slice(0,10)),
+                date,
                 type,
                 name,
                 role,
@@ -4963,11 +5008,53 @@
         }
 
         function printRekapF4() {
-            const { rows, grand } = computeFleetRekapSummary();
+            const stFilter = ui.rekapStatus || 'ALL';
             const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
+            let rows = [], grand = { count: 0, sales: 0, expenses: 0, net: 0, abk: 0, maint: 0, coop: 0, activeDeficit: 0 };
+
+            if (stFilter === 'ALL') {
+                const fleet = computeFleetRekapSummary();
+                rows = fleet.rows;
+                grand = fleet.grand;
+            } else {
+                const tripCalcMap = computeLedger().tripCalcMap;
+                const abkRate = (Number(db.settings.abkPct) || 50) / 100;
+                const maintRate = (Number(db.settings.maintPct) || 10) / 100;
+                rows = (db.boats || []).map(boat => {
+                    const bTrips = Object.values(tripCalcMap).filter(c => c.boat.id === boat.id && (stFilter === 'CLOSED' ? c.trip.status === 'CLOSED' : c.trip.status !== 'CLOSED'));
+                    const sales = bTrips.reduce((a, c) => a + c.totalSales, 0);
+                    const expenses = bTrips.reduce((a, c) => a + c.totalExpenses, 0);
+                    const kasbon = bTrips.reduce((a, c) => a + c.kasbonThis, 0);
+                    const maintCost = bTrips.reduce((a, c) => a + c.maintThis, 0);
+                    const net = sales - expenses;
+                    let abk = 0, maint = -maintCost, coop = 0, activeDeficit = 0;
+                    if (net > 0) {
+                        const abkShare = Math.round(net * abkRate);
+                        const maintShare = Math.round(net * maintRate);
+                        coop = net - abkShare - maintShare;
+                        abk = Math.max(0, abkShare - kasbon);
+                        maint = maintShare - maintCost;
+                    } else if (net < 0) {
+                        activeDeficit = Math.abs(net);
+                    }
+                    return { boat, label: boat.name, count: bTrips.length, sales, expenses, net, abk, maint, coop, activeDeficit };
+                });
+                grand = rows.reduce((a, r) => ({
+                    count: a.count + r.count,
+                    sales: a.sales + r.sales,
+                    expenses: a.expenses + r.expenses,
+                    net: a.net + r.net,
+                    abk: a.abk + r.abk,
+                    maint: a.maint + r.maint,
+                    coop: a.coop + r.coop,
+                    activeDeficit: a.activeDeficit + r.activeDeficit
+                }), { count: 0, sales: 0, expenses: 0, net: 0, abk: 0, maint: 0, coop: 0, activeDeficit: 0 });
+            }
+
+            const statusLabel = stFilter === 'OPEN' ? ' • Status: Terbuka' : (stFilter === 'CLOSED' ? ' • Status: Tutup Buku' : '');
             const hasDeficit = grand.activeDeficit > 0;
             document.getElementById('print-area').innerHTML = `
-                ${printHeaderHTML('REKAPITULASI KEUANGAN ARMADA', `Dicetak: ${today} • ${rows.length} Unit Kapal`)}
+                ${printHeaderHTML('REKAPITULASI KEUANGAN ARMADA', `Dicetak: ${today} • ${rows.length} Unit Kapal${statusLabel}`)}
 
                 <table style="width:100%; border-collapse:collapse; font-size:7.6pt; margin-bottom:14px; color:#0f172a;">
                     <thead>
@@ -5011,12 +5098,12 @@
                     </tbody>
                 </table>
 
-                <div style="font-size:7.6pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px;">
-                    <strong style="color:#0f172a;">Keterangan Skema Bagi Hasil:</strong>
-                    Bagian ABK <b>${db.settings.abkPct}%</b> (dipotong kasbon berjalan) &bull;
-                    Dana Maintenance <b>${db.settings.maintPct}%</b> (dipotong biaya servis/alat mesin) &bull;
-                    Hak Koperasi <b>${db.settings.coopPct}%</b>.
-                    Bagi hasil digabungkan per Tutup Buku; jika minus, defisit terbawa ke Tutup Buku berikutnya.
+                <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px; line-height:1.4;">
+                    <div><strong style="color:#0f172a;">Keterangan Skema Bagi Hasil:</strong>
+                    Bagian ABK <b>${db.settings.abkPct}%</b> (dipotong kasbon; sisa minus terbawa) &bull;
+                    Dana Maintenance <b>${db.settings.maintPct}%</b> (dipotong biaya servis/alat; minus tidak terbawa) &bull;
+                    Hak Koperasi <b>${db.settings.coopPct}%</b>.</div>
+                    ${hasDeficit ? `<div style="margin-top:4px; color:#334155;"><strong style="color:#0f172a;">Catatan Sisa Defisit (${formatRp(grand.activeDeficit)}):</strong> Merupakan rugi operasional (<i>Penjualan &minus; Ongkos &lt; 0</i>) pada Tutup Buku / trip yang belum tertutup oleh laba periode berikutnya — terpisah dari laba Tutup Buku sebelumnya yang sudah dibagikan.</div>` : ''}
                 </div>
                 ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
             `;
