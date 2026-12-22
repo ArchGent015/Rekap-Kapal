@@ -766,7 +766,8 @@
             kasbonTab: 'rekap',
             kasbonBoat: 'ALL',
             kasbonStatus: 'ALL',
-            kasbonSearch: ''
+            kasbonSearch: '',
+            armadaStatusFilter: 'ALL'
         };
 
         const STORAGE_KEY = 'mcb_koperasi_db_v1';
@@ -1735,8 +1736,9 @@
 
                 // Tutup buku milik kapal ini (kronologis)
                 const boatBooks = Object.values(bookCalcMap).filter(bc => bc.groupKey === boat.id);
+                const initialMaintDef = Math.max(0, Number(boat.initialMaintDeficit) || 0);
                 let abk = boatBooks.reduce((a, bc) => a + bc.abkPayout, 0);
-                let maint = boatBooks.reduce((a, bc) => a + bc.maintBalance, 0);
+                let maint = boatBooks.reduce((a, bc) => a + (bc.maintShare - bc.totalMaintCost), 0) - initialMaintDef;
                 let coop = boatBooks.reduce((a, bc) => a + bc.coopShare, 0);
                 let activeDeficit = nextCarryByGroup[boat.id] || 0;
 
@@ -1753,10 +1755,11 @@
                         const maintShare = Math.round(openNet * maintRate);
                         const coopShare = openNet - abkShare - maintShare;
                         abk += Math.max(0, abkShare - openKasbon);
-                        maint += Math.max(0, maintShare - openMaintCost);
+                        maint += (maintShare - openMaintCost);
                         coop += coopShare;
                         activeDeficit = 0;
                     } else {
+                        maint -= openMaintCost;
                         activeDeficit = Math.abs(openNet);
                     }
                 }
@@ -2299,20 +2302,27 @@
                 </div>
 
                 ${(() => {
-                    const totSales = bl.trips.reduce((a, c) => a + c.totalSales, 0);
-                    const totExp = bl.trips.reduce((a, c) => a + c.totalExpenses, 0);
-                    const totMaintCost = bl.trips.reduce((a, c) => a + c.maintThis, 0);
-                    const totNet = bl.trips.reduce((a, c) => a + c.netAfterCarry, 0);
-                    const totAbk = bl.trips.reduce((a, c) => a + c.abkPayout, 0);
-                    const totMaintNet = bl.trips.reduce((a, c) => a + c.maintBalance, 0);
-                    const totCoop = bl.trips.reduce((a, c) => a + c.coopShare, 0);
+                    const stFilter = ui.armadaStatusFilter || 'ALL';
+                    const visibleTrips = bl.trips.filter(c => stFilter === 'ALL' ? true : (stFilter === 'CLOSED' ? c.trip.status === 'CLOSED' : c.trip.status !== 'CLOSED'));
+                    const totSales = visibleTrips.reduce((a, c) => a + c.totalSales, 0);
+                    const totExp = visibleTrips.reduce((a, c) => a + c.totalExpenses, 0);
+                    const totMaintCost = visibleTrips.reduce((a, c) => a + c.maintThis, 0);
+                    const totNet = visibleTrips.reduce((a, c) => a + c.netAfterCarry, 0);
+                    const totAbk = visibleTrips.reduce((a, c) => a + c.abkPayout, 0);
+                    const totMaintNet = visibleTrips.reduce((a, c) => a + c.maintBalance, 0);
+                    const totCoop = visibleTrips.reduce((a, c) => a + c.coopShare, 0);
                     return `
                 <div class="mcb-card overflow-hidden">
                     <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                         <h4 class="font-bold text-slate-900">Buku Besar Trip (Perhitungan Per Trip)</h4>
                         <div class="flex flex-wrap items-center gap-2.5">
                             <span class="text-[12px] font-bold ${bl.currentDeficit > 0 || bl.netRaw < 0 ? 'text-rose-600' : (bl.netRaw > 0 ? 'text-emerald-700' : 'text-slate-600')}">${bl.currentDeficit > 0 ? `Defisit Berjalan: ${formatRp(bl.currentDeficit)}` : (bl.netRaw > 0 ? `Surplus Berjalan: ${formatRp(bl.netRaw)}` : (bl.netRaw < 0 ? `Defisit Berjalan: ${formatRp(Math.abs(bl.netRaw))}` : 'Saldo Berjalan: Rp 0'))}</span>
-                            <button type="button" onclick="printBoatRekapF4('${bl.boat.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-semibold text-slate-700">
+                            <select onchange="ui.armadaStatusFilter=this.value; renderApp()" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700">
+                                <option value="ALL" ${stFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
+                                <option value="OPEN" ${stFilter === 'OPEN' ? 'selected' : ''}>Terbuka Saja</option>
+                                <option value="CLOSED" ${stFilter === 'CLOSED' ? 'selected' : ''}>Tutup Buku Saja</option>
+                            </select>
+                            <button type="button" onclick="printBoatRekapF4('${bl.boat.id}', ui.armadaStatusFilter)" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-semibold text-slate-700">
                                 ${ICONS.print} <span>Cetak Rekap Kapal</span>
                             </button>
                         </div>
@@ -2333,7 +2343,7 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
-                                ${bl.trips.length === 0 ? `<tr><td colspan="9" class="p-8 text-center text-slate-400">Belum ada trip untuk kapal ini.</td></tr>` : bl.trips.map(c => `
+                                ${visibleTrips.length === 0 ? `<tr><td colspan="9" class="p-8 text-center text-slate-400">Tidak ada trip sesuai filter status yang dipilih.</td></tr>` : visibleTrips.map(c => `
                                     <tr class="hover:bg-sky-50/40 cursor-pointer" onclick="navigate('trip-detail', { tripId: '${c.trip.id}' })">
                                         <td class="px-4 py-3">
                                             <div class="font-bold text-slate-900">${esc(c.trip.tripNo)}</div>
@@ -2350,10 +2360,10 @@
                                     </tr>
                                 `).join('')}
                             </tbody>
-                            ${bl.trips.length > 0 ? `
+                            ${visibleTrips.length > 0 ? `
                             <tfoot>
                                 <tr class="bg-slate-50 border-t-2 border-slate-200 font-bold text-slate-900">
-                                    <td class="px-4 py-3 uppercase text-[11px] tracking-wide">Total Jumlah (${bl.trips.length} Trip)</td>
+                                    <td class="px-4 py-3 uppercase text-[11px] tracking-wide">Total Jumlah (${visibleTrips.length} Trip)</td>
                                     <td class="px-3 py-3 text-right tabular-nums">${formatRp(totSales)}</td>
                                     <td class="px-3 py-3 text-right tabular-nums text-slate-700">${formatRp(totExp)}</td>
                                     <td class="px-3 py-3 text-right tabular-nums text-amber-800">${formatRp(totMaintCost)}</td>
@@ -2658,7 +2668,9 @@
                         const maintShare = Math.round(g.net * maintRate);
                         g.coop = g.net - abkShare - maintShare;
                         g.abk = Math.max(0, abkShare - g.kasbon);
-                        g.maint = Math.max(0, maintShare - g.maintCost);
+                        g.maint = maintShare - g.maintCost;
+                    } else {
+                        g.maint = -g.maintCost;
                     }
                     return g;
                 }).sort((a, b) => a.label.localeCompare(b.label));
@@ -2692,7 +2704,7 @@
                         </select>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        <button onclick="${ui.rekapBoat !== 'ALL' ? `printBoatRekapF4('${ui.rekapBoat}')` : 'printRekapF4()'}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[12.5px] font-semibold transition">${ICONS.print} ${ui.rekapBoat !== 'ALL' ? 'Cetak Rekap Kapal (F4)' : 'Cetak Rekap (F4)'}</button>
+                        <button onclick="${ui.rekapBoat !== 'ALL' ? `printBoatRekapF4('${ui.rekapBoat}', ui.rekapStatus)` : 'printRekapF4()'}" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[12.5px] font-semibold transition">${ICONS.print} ${ui.rekapBoat !== 'ALL' ? 'Cetak Rekap Kapal (F4)' : 'Cetak Rekap (F4)'}</button>
                         <button onclick="exportRekapCSV()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12.5px] font-semibold transition">${ICONS.download} Unduh CSV (Excel)</button>
                     </div>
                 </div>
@@ -2740,7 +2752,7 @@
                                         <td class="px-3 py-3 text-right tabular-nums text-rose-600">${formatRp(r.expenses)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums font-bold ${r.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(r.net)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums">${formatRp(r.abk)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums">${formatRp(r.maint)}</td>
+                                        <td class="px-3 py-3 text-right tabular-nums ${r.maint < 0 ? 'text-rose-600 font-semibold' : ''}">${formatRp(r.maint)}</td>
                                         <td class="px-4 py-3 text-right tabular-nums font-bold text-[#055178]">${formatRp(r.coop)}</td>
                                     </tr>
                                 `).join('')}
@@ -2752,7 +2764,7 @@
                                         <td class="px-3 py-3 text-right tabular-nums text-rose-600">${formatRp(sum.expenses)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums ${sum.net < 0 ? 'text-rose-600' : 'text-emerald-700'}">${formatRp(sum.net)}</td>
                                         <td class="px-3 py-3 text-right tabular-nums">${formatRp(sum.abk)}</td>
-                                        <td class="px-3 py-3 text-right tabular-nums">${formatRp(sum.maint)}</td>
+                                        <td class="px-3 py-3 text-right tabular-nums ${sum.maint < 0 ? 'text-rose-600' : ''}">${formatRp(sum.maint)}</td>
                                         <td class="px-4 py-3 text-right tabular-nums text-[#055178]">${formatRp(sum.coop)}</td>
                                     </tr>
                                 ` : ''}
@@ -2883,12 +2895,108 @@
                         <span class="text-slate-600">Kas Umum: <b class="tabular-nums ${umum.balance < 0 ? 'text-rose-600' : 'text-[#055178]'}">${formatRp(umum.balance)}</b></span>
                         <span class="text-slate-600">Kas Maintenance: <b class="tabular-nums ${maint.balance < 0 ? 'text-rose-600' : 'text-amber-700'}">${formatRp(maint.balance)}</b></span>
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div class="flex flex-wrap items-center gap-2 shrink-0">
                         <span class="text-slate-500 font-semibold">Total Kas Riil:</span>
                         <span class="px-2.5 py-1 rounded-lg font-extrabold tabular-nums text-[13px] ${combinedBalance < 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-[#055178] text-white'}">${formatRp(combinedBalance)}</span>
+                        <button type="button" onclick="printCombinedCashbookF4()" title="Cetak Buku Kas Gabungan (F4)" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11.5px] font-semibold text-slate-700 transition">
+                            ${ICONS.print} <span>Cetak Gabungan</span>
+                        </button>
                     </div>
                 </div>
             `;
+        }
+
+        function printCombinedCashbookF4() {
+            const { umum, maint, combinedBalance } = calcCombinedCashSummary();
+            const merged = [
+                ...(db.cashbook || []).map(x => ({ ...x, _src: 'UMUM', _srcLabel: 'Kas Umum' })),
+                ...(db.maintCashbook || []).map(x => ({ ...x, _src: 'MAINT', _srcLabel: 'Maintenance' }))
+            ].sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.id || '').localeCompare(String(b.id || '')));
+
+            let runningBal = 0;
+            const totalIn = umum.totalIn + maint.totalIn;
+            const totalOut = umum.totalOut + maint.totalOut;
+
+            const rowsHTML = merged.length === 0
+                ? `<tr><td colspan="6" style="padding:14px; text-align:center; color:#64748b;">Belum ada transaksi kas umum maupun kas maintenance.</td></tr>`
+                : merged.map((tx, idx) => {
+                    const amt = Number(tx.amount) || 0;
+                    const isIn = tx.type === 'IN';
+                    runningBal += isIn ? amt : -amt;
+                    const descText = [tx.category, tx.desc].filter(Boolean).join(' — ');
+                    return `
+                        <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+                            <td style="border:1px solid #94a3b8; padding:4.5px 5px; white-space:nowrap; vertical-align:middle; text-align:center;">${formatDate(tx.date)}</td>
+                            <td style="border:1px solid #94a3b8; padding:4.5px 4px; text-align:center; vertical-align:middle; font-size:6.3pt; font-weight:700;">${tx._src === 'UMUM' ? 'KAS UMUM' : 'MAINT.'}</td>
+                            <td style="border:1px solid #94a3b8; padding:4.5px 6px; vertical-align:middle;">${esc(descText || '-')}</td>
+                            <td style="border:1px solid #94a3b8; padding:4.5px 5px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${isIn ? formatRp(amt) : '—'}</td>
+                            <td style="border:1px solid #94a3b8; padding:4.5px 5px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${!isIn ? formatRp(amt) : '—'}</td>
+                            <td style="border:1px solid #94a3b8; padding:4.5px 5px; text-align:right; vertical-align:middle; white-space:nowrap; font-weight:700; font-variant-numeric:tabular-nums; ${runningBal < 0 ? 'color:#991b1b;' : ''}">${formatRp(runningBal)}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+            document.getElementById('print-area').innerHTML = `
+                ${printHeaderHTML('BUKU KAS GABUNGAN', `Kas Umum & Maintenance • Total: ${merged.length} Transaksi`)}
+
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:12px; font-size:7.3pt; color:#0f172a;" class="avoid-break">
+                    <div style="border:1px solid #94a3b8; background:#ffffff; border-radius:4px; padding:7px 9px;">
+                        <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:2px; margin-bottom:4px; text-transform:uppercase;">Kas Umum</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Masuk</span><span>${formatRp(umum.totalIn)}</span></div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Keluar</span><span>${formatRp(umum.totalOut)}</span></div>
+                        <div style="display:flex; justify-content:space-between; font-weight:800; border-top:1px solid #0f172a; margin-top:4px; padding-top:3px; ${umum.balance < 0 ? 'color:#991b1b;' : ''}"><span>Saldo Akhir</span><span>${formatRp(umum.balance)}</span></div>
+                    </div>
+                    <div style="border:1px solid #94a3b8; background:#ffffff; border-radius:4px; padding:7px 9px;">
+                        <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:2px; margin-bottom:4px; text-transform:uppercase;">Kas Maintenance</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Masuk</span><span>${formatRp(maint.totalIn)}</span></div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Keluar</span><span>${formatRp(maint.totalOut)}</span></div>
+                        <div style="display:flex; justify-content:space-between; font-weight:800; border-top:1px solid #0f172a; margin-top:4px; padding-top:3px; ${maint.balance < 0 ? 'color:#991b1b;' : ''}"><span>Saldo Akhir</span><span>${formatRp(maint.balance)}</span></div>
+                    </div>
+                    <div style="border:1px solid #94a3b8; background:#f8fafc; border-radius:4px; padding:7px 9px;">
+                        <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:2px; margin-bottom:4px; text-transform:uppercase;">Total Kas Gabungan</div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Masuk</span><span>${formatRp(totalIn)}</span></div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Keluar</span><span>${formatRp(totalOut)}</span></div>
+                        <div style="display:flex; justify-content:space-between; font-weight:800; border-top:1px solid #0f172a; margin-top:4px; padding-top:3px; ${combinedBalance < 0 ? 'color:#991b1b;' : ''}"><span>Total Kas Riil</span><span>${formatRp(combinedBalance)}</span></div>
+                    </div>
+                </div>
+
+                <div style="font-size:7.6pt; font-weight:700; color:#0f172a; margin:6px 0 4px; text-transform:uppercase; letter-spacing:0.2px;">Rincian Arus Kas Gabungan (Urut Tanggal)</div>
+                <table class="print-table" style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:7pt; line-height:1.25; margin-bottom:12px; color:#0f172a;">
+                    <colgroup>
+                        <col style="width:12%;">
+                        <col style="width:11%;">
+                        <col style="width:33%;">
+                        <col style="width:14%;">
+                        <col style="width:14%;">
+                        <col style="width:16%;">
+                    </colgroup>
+                    <thead>
+                        <tr style="background:#055178; color:#ffffff;">
+                            <th style="border:1px solid #94a3b8; padding:6px 4px; text-align:center;">Tanggal</th>
+                            <th style="border:1px solid #94a3b8; padding:6px 4px; text-align:center;">Sumber Kas</th>
+                            <th style="border:1px solid #94a3b8; padding:6px 6px; text-align:center;">Kategori / Keterangan</th>
+                            <th style="border:1px solid #94a3b8; padding:6px 4px; text-align:center;">Masuk</th>
+                            <th style="border:1px solid #94a3b8; padding:6px 4px; text-align:center;">Keluar</th>
+                            <th style="border:1px solid #94a3b8; padding:6px 4px; text-align:center;">Saldo Gabungan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHTML}
+                        <tr class="print-total-row" style="background:#055178; color:#ffffff; font-weight:800;">
+                            <td colspan="3" style="border:1px solid #94a3b8; padding:6px 6px;">TOTAL &amp; SALDO AKHIR GABUNGAN</td>
+                            <td style="border:1px solid #94a3b8; padding:6px 4px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totalIn)}</td>
+                            <td style="border:1px solid #94a3b8; padding:6px 4px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totalOut)}</td>
+                            <td style="border:1px solid #94a3b8; padding:6px 4px; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(combinedBalance)}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div style="font-size:7.2pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:6px 9px;">
+                    <strong style="color:#0f172a;">Keterangan:</strong> Laporan ini menggabungkan seluruh mutasi <b>Buku Kas Umum</b> dan <b>Buku Kas Dana Maintenance</b> secara kronologis berdasarkan tanggal untuk memperlihatkan posisi <b>Total Kas Riil</b> koperasi.
+                </div>
+                ${printSingleSignatureHTML('Ketua Koperasi', 'Pimpinan Unit Kapal Penangkap Ikan')}
+            `;
+            openPrintPreview('Pratinjau Cetak — Buku Kas Gabungan');
         }
 
         function renderBukuKas(container) {
@@ -4641,12 +4749,15 @@
             renderApp();
         }
 
-        function printBoatRekapF4(boatId) {
+        function printBoatRekapF4(boatId, statusFilter) {
             const ledgerAll = computeLedger();
             const bl = ledgerAll.boatLedgers[boatId];
             if (!bl) return;
+            const stFilter = statusFilter || ui.armadaStatusFilter || 'ALL';
+            const statusLabel = stFilter === 'OPEN' ? ' • Status: Terbuka' : (stFilter === 'CLOSED' ? ' • Status: Tutup Buku' : '');
             const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
-            const trips = bl.trips || [];
+            const allBoatTrips = bl.trips || [];
+            const trips = allBoatTrips.filter(c => stFilter === 'ALL' ? true : (stFilter === 'CLOSED' ? c.trip.status === 'CLOSED' : c.trip.status !== 'CLOSED'));
             const totSales = trips.reduce((a, c) => a + c.totalSales, 0);
             const totExp = trips.reduce((a, c) => a + c.totalExpenses, 0);
             const totMaintCost = trips.reduce((a, c) => a + c.maintThis, 0);
@@ -4656,7 +4767,7 @@
             const totCoop = trips.reduce((a, c) => a + c.coopShare, 0);
 
             // Estimasi Bagi Hasil Jika Tutup Buku Sekarang (hanya trip yang masih Terbuka + bawaan defisit/kasbon/maint)
-            const openTrips = trips.filter(c => c.trip.status !== 'CLOSED');
+            const openTrips = allBoatTrips.filter(c => c.trip.status !== 'CLOSED');
             const { nextCarryByGroup, nextMaintCarryByGroup, nextKasbonCarryByGroup } = computeBookLedgers(ledgerAll.tripCalcMap);
             const abkRate = (Number(db.settings.abkPct) || 50) / 100;
             const maintRate = (Number(db.settings.maintPct) || 10) / 100;
@@ -4723,7 +4834,7 @@
                    </div>`;
 
             document.getElementById('print-area').innerHTML = `
-                ${printHeaderHTML(`REKAPITULASI KAPAL — ${bl.boat.name.toUpperCase()}`, `Nahkoda: ${bl.boat.captain} • Total: ${trips.length} Trip`)}
+                ${printHeaderHTML(`REKAPITULASI KAPAL — ${bl.boat.name.toUpperCase()}`, `Nahkoda: ${bl.boat.captain} • Total: ${trips.length} Trip${statusLabel}`)}
                 <table class="print-table" style="width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; font-size:6.7pt; line-height:1.25; margin-bottom:12px; color:#0f172a;">
                     <colgroup>
                         <col style="width:19%;">
@@ -4778,7 +4889,7 @@
                         </tr>
                     </tbody>
                 </table>
-                ${estBlockHTML}
+                ${stFilter === 'CLOSED' ? '' : estBlockHTML}
                 <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px;">
                     <strong style="color:#0f172a;">Keterangan:</strong> Rekapitulasi ini menampilkan seluruh perjalanan unit <b>${esc(bl.boat.name)}</b> (perhitungan per trip). Estimasi bagi hasil di atas dihitung menggunakan metode Tutup Buku Gabungan atas trip yang masih <b>Terbuka</b>. Skema bagi hasil: ABK <b>${db.settings.abkPct}%</b> &bull; Maintenance <b>${db.settings.maintPct}%</b> &bull; Koperasi <b>${db.settings.coopPct}%</b>.
                 </div>
