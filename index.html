@@ -1538,7 +1538,7 @@
             });
 
             // Selaraskan boatLedgers & grand dengan metode Tutup Buku Gabungan + Defisit Terbawa (termasuk Dana Maintenance)
-            const { bookCalcMap, nextCarryByGroup, nextMaintCarryByGroup } = computeBookLedgers(tripCalcMap);
+            const { bookCalcMap, nextCarryByGroup, nextMaintCarryByGroup, nextKasbonCarryByGroup } = computeBookLedgers(tripCalcMap);
             db.boats.forEach(boat => {
                 const bl = boatLedgers[boat.id];
                 const boatBooks = Object.values(bookCalcMap).filter(bc => bc.groupKey === boat.id);
@@ -1551,6 +1551,7 @@
                 let coopTotal = boatBooks.reduce((a, bc) => a + bc.coopShare, 0);
                 let activeDeficit = nextCarryByGroup[boat.id] || 0;
                 let activeMaintDef = nextMaintCarryByGroup[boat.id] || 0;
+                let activeKasbonDef = nextKasbonCarryByGroup[boat.id] || 0;
 
                 const openTrips = bl.trips.filter(c => c.trip.status === 'OPEN' || !c.trip.bookId);
                 if (openTrips.length > 0) {
@@ -1565,7 +1566,7 @@
                         openMaintShare = Math.round(openNet * maintRate);
                         const osCoop = openNet - osAbk - openMaintShare;
                         abkShareTotal += osAbk;
-                        abkNetTotal += Math.max(0, osAbk - openKasbon);
+                        abkNetTotal += Math.max(0, osAbk - openKasbon - activeKasbonDef);
                         maintShareTotal += openMaintShare;
                         coopTotal += osCoop;
                         activeDeficit = 0;
@@ -1724,7 +1725,7 @@
         // Rekapitulasi Keuangan Armada sesuai metode Tutup Buku Gabungan + Defisit Terbawa
         function computeFleetRekapSummary(tripCalcMapInput) {
             const tripCalcMap = tripCalcMapInput || computeLedger().tripCalcMap;
-            const { bookCalcMap, nextCarryByGroup } = computeBookLedgers(tripCalcMap);
+            const { bookCalcMap, nextCarryByGroup, nextKasbonCarryByGroup } = computeBookLedgers(tripCalcMap);
             const abkRate = (Number(db.settings.abkPct) || 50) / 100;
             const maintRate = (Number(db.settings.maintPct) || 10) / 100;
 
@@ -1740,6 +1741,7 @@
                 let maint = boatBooks.reduce((a, bc) => a + (bc.maintShare - bc.totalMaintCost), 0);
                 let coop = boatBooks.reduce((a, bc) => a + bc.coopShare, 0);
                 let activeDeficit = nextCarryByGroup[boat.id] || 0;
+                let activeKasbonDef = nextKasbonCarryByGroup[boat.id] || 0;
 
                 // Trip terbuka (belum masuk tutup buku) digabung dengan defisit terbawa aktif
                 const openTrips = boatTrips.filter(c => c.trip.status === 'OPEN' || !c.trip.bookId);
@@ -1753,7 +1755,7 @@
                         const abkShare = Math.round(openNet * abkRate);
                         const maintShare = Math.round(openNet * maintRate);
                         const coopShare = openNet - abkShare - maintShare;
-                        abk += Math.max(0, abkShare - openKasbon);
+                        abk += Math.max(0, abkShare - openKasbon - activeKasbonDef);
                         maint += (maintShare - openMaintCost);
                         coop += coopShare;
                         activeDeficit = 0;
@@ -2306,10 +2308,15 @@
                     const totSales = visibleTrips.reduce((a, c) => a + c.totalSales, 0);
                     const totExp = visibleTrips.reduce((a, c) => a + c.totalExpenses, 0);
                     const totMaintCost = visibleTrips.reduce((a, c) => a + c.maintThis, 0);
-                    const totNet = visibleTrips.reduce((a, c) => a + c.netAfterCarry, 0);
-                    const totAbk = visibleTrips.reduce((a, c) => a + c.abkPayout, 0);
-                    const totMaintNet = visibleTrips.reduce((a, c) => a + c.maintBalance, 0);
-                    const totCoop = visibleTrips.reduce((a, c) => a + c.coopShare, 0);
+                    const totKasbon = visibleTrips.reduce((a, c) => a + c.kasbonThis, 0);
+                    const totNet = totSales - totExp;
+                    const poolAbkRate = (Number(db.settings.abkPct) || 50) / 100;
+                    const poolMaintRate = (Number(db.settings.maintPct) || 10) / 100;
+                    const poolAbkShare = totNet > 0 ? Math.round(totNet * poolAbkRate) : 0;
+                    const poolMaintShare = totNet > 0 ? Math.round(totNet * poolMaintRate) : 0;
+                    const totAbk = Math.max(0, poolAbkShare - totKasbon);
+                    const totMaintNet = poolMaintShare - totMaintCost;
+                    const totCoop = totNet > 0 ? (totNet - poolAbkShare - poolMaintShare) : 0;
                     return `
                 <div class="mcb-card overflow-hidden">
                     <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -3340,6 +3347,62 @@
                 }
             });
 
+            // Source 1b: Pelunasan sebagian otomatis dari Hak Kotor ABK saat Tutup Buku masih menyisakan Kasbon Terbawa
+            const { bookCalcMap: kbBookMap } = computeBookLedgers();
+            Object.values(kbBookMap).forEach(bc => {
+                if (!bc || bc.carryOutKasbon <= 0 || bc.abkShare <= 0) return;
+                const bookTrips = (bc.book.tripIds || [])
+                    .map(tid => (db.trips || []).find(x => x.id === tid))
+                    .filter(Boolean)
+                    .filter(t => boatFilter === 'ALL' || t.boatId === boatFilter);
+                const unpaidTrips = bookTrips.filter(t => !t.abkPaid);
+                if (unpaidTrips.length === 0) return;
+
+                let remainingCut = bc.abkShare;
+                const cutDate = bc.book.closedAt || '';
+                const unpaidEntries = [];
+                unpaidTrips.forEach(t => {
+                    const boatLabel = boatMap[t.boatId] ? (boatMap[t.boatId].shortName || boatMap[t.boatId].name) : t.boatId;
+                    const items = (Array.isArray(t.kasbonItems) ? t.kasbonItems : []).filter(it => (Number(it.amount) || 0) > 0);
+                    if (items.length > 0) {
+                        items.forEach(it => {
+                            unpaidEntries.push({ name: String(it.name || '').trim() || boatLabel, role: String(it.name || '').trim() ? (it.role || '') : 'Kapal', boatId: t.boatId, boatLabel, amount: Number(it.amount) || 0 });
+                        });
+                    } else if ((Number(t.kasbonAbk) || 0) > 0) {
+                        unpaidEntries.push({ name: boatLabel, role: 'Kapal', boatId: t.boatId, boatLabel, amount: Number(t.kasbonAbk) || 0 });
+                    }
+                });
+
+                const cutByPerson = new Map();
+                unpaidEntries.forEach(ue => {
+                    if (remainingCut <= 0) return;
+                    const take = Math.min(ue.amount, remainingCut);
+                    remainingCut -= take;
+                    const p = ensurePerson(ue.name, ue.boatId, ue.role);
+                    p.tripPaid += take;
+                    p.tripUnpaid = Math.max(0, p.tripUnpaid - take);
+                    const k = p.key;
+                    if (!cutByPerson.has(k)) cutByPerson.set(k, { p, boatId: ue.boatId, boatLabel: ue.boatLabel, amount: 0 });
+                    cutByPerson.get(k).amount += take;
+                });
+
+                cutByPerson.forEach(rec => {
+                    history.push({
+                        id: `${bc.book.id}-CUT-${rec.p.key}`,
+                        source: 'BOOK_CUT',
+                        date: cutDate,
+                        boatId: rec.boatId,
+                        boatLabel: rec.boatLabel,
+                        name: rec.p.name,
+                        role: rec.p.role,
+                        type: 'BAYAR',
+                        amount: rec.amount,
+                        paid: true,
+                        notes: `Potong otomatis Hak ABK (${db.settings.abkPct}%) — ${bc.book.title}`
+                    });
+                });
+            });
+
             // Source 2: Pencatatan Kasbon Mandiri / Pelunasan
             (db.kasbonLedger || []).forEach(entry => {
                 if (boatFilter !== 'ALL' && entry.boatId !== boatFilter) return;
@@ -3604,9 +3667,11 @@
                                                     <div class="flex flex-wrap items-center gap-1.5">
                                                         ${h.source === 'TRIP'
                                                             ? `<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 text-[10px] font-bold">TRIP</span>`
-                                                            : (h.type === 'BAYAR'
-                                                                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">PELUNASAN</span>`
-                                                                : `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">MANDIRI</span>`)}
+                                                            : (h.source === 'BOOK_CUT'
+                                                                ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">POTONG BUKU</span>`
+                                                                : (h.type === 'BAYAR'
+                                                                    ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">PELUNASAN</span>`
+                                                                    : `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">MANDIRI</span>`))}
                                                         <span class="text-slate-700">${esc(h.notes)}</span>
                                                     </div>
                                                 </td>
@@ -3616,10 +3681,12 @@
                                                 <td class="px-3 py-2.5 text-center whitespace-nowrap">
                                                     ${h.source === 'MANUAL'
                                                         ? `<button type="button" onclick="deleteKasbonEntry('${h.id}')" title="Hapus" class="p-1 rounded text-rose-600 hover:bg-rose-50">${ICONS.trash}</button>`
-                                                        : `<div class="inline-flex items-center gap-1.5">
-                                                            <button type="button" onclick="toggleAbkKasbonPaid('${h.tripId}')" title="${h.paid ? 'Klik untuk ubah ke Belum Lunas' : 'Klik untuk tandai Lunas'}" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold transition ${h.paid ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-amber-100 text-amber-800 hover:bg-emerald-100 hover:text-emerald-700'}">${h.paid ? '✓ Lunas' : 'Lunas'}</button>
-                                                            <button type="button" onclick="navigate('trip-detail', { tripId: '${h.tripId}' })" class="text-[11px] font-semibold text-brand-700 hover:underline">Lihat Trip</button>
-                                                           </div>`}
+                                                        : (h.source === 'BOOK_CUT'
+                                                            ? `<span class="text-[10.5px] font-semibold text-emerald-700">Otomatis</span>`
+                                                            : `<div class="inline-flex items-center gap-1.5">
+                                                                <button type="button" onclick="toggleAbkKasbonPaid('${h.tripId}')" title="${h.paid ? 'Klik untuk ubah ke Belum Lunas' : 'Klik untuk tandai Lunas'}" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold transition ${h.paid ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-amber-100 text-amber-800 hover:bg-emerald-100 hover:text-emerald-700'}">${h.paid ? '✓ Lunas' : 'Lunas'}</button>
+                                                                <button type="button" onclick="navigate('trip-detail', { tripId: '${h.tripId}' })" class="text-[11px] font-semibold text-brand-700 hover:underline">Lihat Trip</button>
+                                                               </div>`)}
                                                 </td>
                                             </tr>
                                         `).join('')}
@@ -3686,6 +3753,7 @@
 
             const badgeHTML = (h) => {
                 if (h.source === 'TRIP') return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#e0f2fe; color:#0369a1; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">TRIP</span>`;
+                if (h.source === 'BOOK_CUT') return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#d1fae5; color:#047857; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">POTONG BUKU</span>`;
                 if (h.type === 'BAYAR') return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#d1fae5; color:#047857; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">PELUNASAN</span>`;
                 return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#fef3c7; color:#92400e; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">MANDIRI</span>`;
             };
@@ -4877,10 +4945,10 @@
                             <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totSales)}</td>
                             <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totExp)}</td>
                             <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totMaintCost)}</td>
-                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums; ${totNet < 0 ? 'color:#991b1b;' : ''}">${formatRp(totNet)}</td>
-                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totAbk)}</td>
-                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums; ${totMaintNet < 0 ? 'color:#991b1b;' : ''}">${formatRp(totMaintNet)}</td>
-                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(totCoop)}</td>
+                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums; ${estNet < 0 ? 'color:#991b1b;' : ''}">${formatRp(estNet)}</td>
+                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(estAbkPayout)}</td>
+                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums; ${estMaintBal < 0 ? 'color:#991b1b;' : ''}">${formatRp(estMaintBal)}</td>
+                            <td style="padding:6px 4px; text-align:right; vertical-align:middle; white-space:nowrap; font-variant-numeric:tabular-nums;">${formatRp(estCoopShare)}</td>
                             <td style="padding:6px 3px; text-align:center; vertical-align:middle;">—</td>
                         </tr>
                     </tbody>
