@@ -1611,6 +1611,7 @@
 
             const carryByGroup = {};
             const carryMaintByGroup = {};
+            const carryKasbonByGroup = {};
             const bookCalcMap = {};
 
             const getInitialCarry = (groupKey) => {
@@ -1623,6 +1624,11 @@
                 const boat = (db.boats || []).find(b => b.id === groupKey);
                 return Math.max(0, Number(boat?.initialMaintDeficit) || 0);
             };
+            const getInitialKasbonCarry = (groupKey) => {
+                if (groupKey === 'MULTI') return 0;
+                const boat = (db.boats || []).find(b => b.id === groupKey);
+                return Math.max(0, Number(boat?.initialKasbon) || 0);
+            };
 
             booksChrono.forEach(book => {
                 const items = (book.tripIds || []).map(id => tripCalcMap[id]).filter(Boolean);
@@ -1631,6 +1637,7 @@
 
                 if (!(groupKey in carryByGroup)) carryByGroup[groupKey] = getInitialCarry(groupKey);
                 if (!(groupKey in carryMaintByGroup)) carryMaintByGroup[groupKey] = getInitialMaintCarry(groupKey);
+                if (!(groupKey in carryKasbonByGroup)) carryKasbonByGroup[groupKey] = getInitialKasbonCarry(groupKey);
 
                 const totalSales = items.reduce((a, c) => a + c.totalSales, 0);
                 const ops = items.reduce((a, c) => a + (Number(c.trip.opsCost) || 0), 0);
@@ -1654,7 +1661,11 @@
                     carryOutDeficit = Math.abs(netAfterCarry);
                 }
 
-                const abkPayout = Math.max(0, abkShare - totalKasbon);
+                // Kasbon ABK & Nahkoda: jika tutup buku minus atau hak ABK < kasbon, sisa kasbon terbawa ke Tutup Buku berikutnya
+                const carryInKasbon = carryKasbonByGroup[groupKey] || 0;
+                const abkBalanceRaw = abkShare - totalKasbon - carryInKasbon;
+                const abkPayout = Math.max(0, abkBalanceRaw);
+                const carryOutKasbon = abkBalanceRaw < 0 ? Math.abs(abkBalanceRaw) : 0;
 
                 // Dana Maintenance bertanda (boleh minus) & defisit terbawa ke Tutup Buku berikutnya
                 const carryInMaint = carryMaintByGroup[groupKey] || 0;
@@ -1663,6 +1674,7 @@
 
                 carryByGroup[groupKey] = carryOutDeficit;
                 carryMaintByGroup[groupKey] = carryOutMaint;
+                carryKasbonByGroup[groupKey] = carryOutKasbon;
 
                 bookCalcMap[book.id] = {
                     book,
@@ -1680,6 +1692,9 @@
                     carryOutDeficit,
                     abkShare,
                     totalKasbon,
+                    carryInKasbon,
+                    abkBalanceRaw,
+                    carryOutKasbon,
                     abkPayout,
                     maintShare,
                     totalMaintCost,
@@ -1692,14 +1707,17 @@
 
             const nextCarryByGroup = { ...carryByGroup };
             const nextMaintCarryByGroup = { ...carryMaintByGroup };
+            const nextKasbonCarryByGroup = { ...carryKasbonByGroup };
             (db.boats || []).forEach(b => {
                 if (!(b.id in nextCarryByGroup)) nextCarryByGroup[b.id] = Math.max(0, Number(b.initialDeficit) || 0);
                 if (!(b.id in nextMaintCarryByGroup)) nextMaintCarryByGroup[b.id] = Math.max(0, Number(b.initialMaintDeficit) || 0);
+                if (!(b.id in nextKasbonCarryByGroup)) nextKasbonCarryByGroup[b.id] = Math.max(0, Number(b.initialKasbon) || 0);
             });
             if (!('MULTI' in nextCarryByGroup)) nextCarryByGroup.MULTI = 0;
             if (!('MULTI' in nextMaintCarryByGroup)) nextMaintCarryByGroup.MULTI = 0;
+            if (!('MULTI' in nextKasbonCarryByGroup)) nextKasbonCarryByGroup.MULTI = 0;
 
-            return { bookCalcMap, nextCarryByGroup, nextMaintCarryByGroup };
+            return { bookCalcMap, nextCarryByGroup, nextMaintCarryByGroup, nextKasbonCarryByGroup };
         }
 
         // Rekapitulasi Keuangan Armada sesuai metode Tutup Buku Gabungan + Defisit Terbawa
@@ -3462,7 +3480,10 @@
                                                 <td class="px-3 py-2.5 text-center whitespace-nowrap">
                                                     ${h.source === 'MANUAL'
                                                         ? `<button type="button" onclick="deleteKasbonEntry('${h.id}')" title="Hapus" class="p-1 rounded text-rose-600 hover:bg-rose-50">${ICONS.trash}</button>`
-                                                        : `<button type="button" onclick="navigate('trip-detail', { tripId: '${h.tripId}' })" class="text-[11px] font-semibold text-brand-700 hover:underline">Lihat Trip</button>`}
+                                                        : `<div class="inline-flex items-center gap-1.5">
+                                                            <button type="button" onclick="toggleAbkKasbonPaid('${h.tripId}')" title="${h.paid ? 'Klik untuk ubah ke Belum Lunas' : 'Klik untuk tandai Lunas'}" class="px-2 py-0.5 rounded-full text-[10.5px] font-bold transition ${h.paid ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-amber-100 text-amber-800 hover:bg-emerald-100 hover:text-emerald-700'}">${h.paid ? '✓ Lunas' : 'Lunas'}</button>
+                                                            <button type="button" onclick="navigate('trip-detail', { tripId: '${h.tripId}' })" class="text-[11px] font-semibold text-brand-700 hover:underline">Lihat Trip</button>
+                                                           </div>`}
                                                 </td>
                                             </tr>
                                         `).join('')}
@@ -3525,13 +3546,22 @@
                 : (db.boats.find(b => b.id === ui.kasbonBoat)?.name || ui.kasbonBoat);
             const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
             const rows = summary.people;
+            const history = summary.history;
+
+            const badgeHTML = (h) => {
+                if (h.source === 'TRIP') return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#e0f2fe; color:#0369a1; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">TRIP</span>`;
+                if (h.type === 'BAYAR') return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#d1fae5; color:#047857; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">PELUNASAN</span>`;
+                return `<span style="display:inline-block; padding:1px 5px; border-radius:3px; background:#fef3c7; color:#92400e; font-size:6.4pt; font-weight:700; margin-right:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact;">MANDIRI</span>`;
+            };
 
             document.getElementById('print-area').innerHTML = `
                 ${printHeaderHTML('REKAPITULASI KASBON ABK & NAHKODA', `${boatLabel} • Dicetak: ${today} • ${rows.length} Orang`)}
-                <table class="print-table" style="width:100%; border-collapse:separate; border-spacing:0; font-size:8pt; margin-bottom:12px;">
+
+                <div style="font-size:7.8pt; font-weight:700; color:#0f172a; margin:4px 0 4px; text-transform:uppercase; letter-spacing:0.2px;">A. Rekapitulasi Kasbon per Orang / Kapal</div>
+                <table class="print-table" style="width:100%; border-collapse:separate; border-spacing:0; font-size:7.8pt; margin-bottom:14px;">
                     <thead>
                         <tr style="background:#055178; color:#ffffff;">
-                            <th style="padding:6px 6px; text-align:center; width:30px;">NO</th>
+                            <th style="padding:6px 6px; text-align:center; width:28px;">NO</th>
                             <th style="padding:6px 8px; text-align:left;">NAMA / PERAN</th>
                             <th style="padding:6px 8px; text-align:left;">KAPAL</th>
                             <th style="padding:6px 8px; text-align:right;">KASBON TRIP</th>
@@ -3543,17 +3573,17 @@
                     </thead>
                     <tbody>
                         ${rows.length === 0 ? `
-                            <tr><td colspan="8" style="padding:14px; text-align:center; color:#64748b;">Tidak ada data kasbon ABK / Nahkoda.</td></tr>
+                            <tr><td colspan="8" style="padding:12px; text-align:center; color:#64748b;">Tidak ada data kasbon ABK / Nahkoda.</td></tr>
                         ` : rows.map((p, idx) => `
                             <tr>
                                 <td style="padding:5px 6px; text-align:center;">${idx + 1}</td>
-                                <td style="padding:5px 8px;"><strong>${esc(p.name)}</strong><div style="font-size:6.8pt; color:#475569;">${esc(p.role)}</div></td>
+                                <td style="padding:5px 8px;"><strong>${esc(p.name)}</strong><div style="font-size:6.7pt; color:#475569;">${esc(p.role)}</div></td>
                                 <td style="padding:5px 8px;">${esc(p.boatLabel)}</td>
                                 <td style="padding:5px 8px; text-align:right; white-space:nowrap;">${formatRp(p.tripTotal)}</td>
                                 <td style="padding:5px 8px; text-align:right; white-space:nowrap;">${formatRp(p.manualKasbon)}</td>
                                 <td style="padding:5px 8px; text-align:right; white-space:nowrap; color:#047857;">${formatRp(p.totalPaid)}</td>
                                 <td style="padding:5px 8px; text-align:right; white-space:nowrap; font-weight:700; color:${p.balance > 0 ? '#be123c' : '#0f172a'};">${formatRp(p.balance)}</td>
-                                <td style="padding:5px 6px; text-align:center; font-size:7pt; font-weight:700; color:${p.balance > 0 ? '#be123c' : '#047857'};">${p.balance > 0 ? 'BELUM LUNAS' : (p.balance < 0 ? 'LEBIH BAYAR' : 'LUNAS')}</td>
+                                <td style="padding:5px 6px; text-align:center; font-size:6.8pt; font-weight:700; color:${p.balance > 0 ? '#be123c' : '#047857'};">${p.balance > 0 ? 'BELUM LUNAS' : (p.balance < 0 ? 'LEBIH BAYAR' : 'LUNAS')}</td>
                             </tr>
                         `).join('')}
                         <tr style="background:#f1f5f9; font-weight:700;">
@@ -3566,6 +3596,34 @@
                         </tr>
                     </tbody>
                 </table>
+
+                <div style="font-size:7.8pt; font-weight:700; color:#0f172a; margin:8px 0 4px; text-transform:uppercase; letter-spacing:0.2px;">B. Detail Riwayat Transaksi Kasbon (${history.length} Transaksi)</div>
+                <table class="print-table" style="width:100%; border-collapse:separate; border-spacing:0; font-size:7.8pt; margin-bottom:12px;">
+                    <thead>
+                        <tr style="background:#055178; color:#ffffff;">
+                            <th style="padding:6px 8px; text-align:left; width:86px;">TANGGAL</th>
+                            <th style="padding:6px 8px; text-align:left; width:145px;">NAMA / PERAN</th>
+                            <th style="padding:6px 8px; text-align:left;">SUMBER / KETERANGAN</th>
+                            <th style="padding:6px 8px; text-align:right; width:110px;">NOMINAL</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${history.length === 0 ? `
+                            <tr><td colspan="4" style="padding:12px; text-align:center; color:#64748b;">Belum ada riwayat transaksi kasbon.</td></tr>
+                        ` : history.map(h => `
+                            <tr>
+                                <td style="padding:5px 8px; white-space:nowrap; color:#334155;">${formatDate(h.date)}</td>
+                                <td style="padding:5px 8px;">
+                                    <strong>${esc(h.name)}</strong>
+                                    <div style="font-size:6.7pt; color:#475569;">${esc(h.role)}${h.boatLabel && h.boatLabel !== '-' ? ' • ' + esc(h.boatLabel) : ''}</div>
+                                </td>
+                                <td style="padding:5px 8px; color:#1e293b;">${badgeHTML(h)}${esc(h.notes)}</td>
+                                <td style="padding:5px 8px; text-align:right; white-space:nowrap; font-weight:700; color:${h.type === 'BAYAR' ? '#047857' : '#be123c'};">${h.type === 'BAYAR' ? '-' : '+'}${formatRp(h.amount)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+
                 <div style="font-size:7.4pt; color:#475569; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px; padding:7px 10px;">
                     <strong style="color:#0f172a;">Keterangan:</strong> Rekapitulasi ini menggabungkan otomatis seluruh rincian kasbon pada setiap trip dan catatan kasbon/pelunasan mandiri. Kasbon trip otomatis berstatus <b>Terbayar/Lunas</b> ketika status pembayaran bagi hasil ABK pada trip terkait ditandai <b>Lunas</b>.
                 </div>
@@ -4458,8 +4516,15 @@
                 closedAt,
                 tripIds
             });
+            const closedBc = computeBookLedgers().bookCalcMap[bookId];
+            if (closedBc && closedBc.carryOutKasbon === 0) {
+                tripIds.forEach(id => {
+                    const t = db.trips.find(x => x.id === id);
+                    if (t) { t.abkPaid = true; t.abkPaidAt = closedAt; }
+                });
+            }
             if (fd.get('autoCashbook')) {
-                const bc = computeBookLedgers().bookCalcMap[bookId];
+                const bc = closedBc;
                 if (bc && bc.coopShare > 0) {
                     if (!Array.isArray(db.cashbook)) db.cashbook = [];
                     db.cashbook.push({
@@ -4728,7 +4793,7 @@
                 onConfirm: () => {
                     book.tripIds.forEach(id => {
                         const t = db.trips.find(x => x.id === id);
-                        if (t) { t.status = 'OPEN'; t.bookId = null; }
+                        if (t) { t.status = 'OPEN'; t.bookId = null; t.abkPaid = false; t.abkPaidAt = ''; }
                     });
                     if (Array.isArray(db.cashbook) && linkedEntries.length > 0) {
                         db.cashbook = db.cashbook.filter(cb => !isCashbookLinkedToBook(cb, book));
@@ -4768,7 +4833,8 @@
                 net: bc.netAfterCarry,
                 abkShare: bc.abkShare,
                 kasbon: bc.totalKasbon,
-                kasbonIn: 0,
+                kasbonIn: bc.carryInKasbon || 0,
+                kasbonOut: bc.carryOutKasbon || 0,
                 abk: bc.abkPayout,
                 maintShare: bc.maintShare,
                 maintCost: bc.totalMaintCost,
@@ -4866,7 +4932,9 @@
                         <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:3px; margin-bottom:4px;">Bagian ABK (${db.settings.abkPct}%)</div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Hak Kotor ABK</span><span>${formatRp(sum.abkShare)}</span></div>
                         <div style="display:flex; justify-content:space-between; margin-bottom:2px;"><span>Total Kasbon</span><span>-${formatRp(sum.kasbon)}</span></div>
+                        ${sum.kasbonIn > 0 ? `<div style="display:flex; justify-content:space-between; margin-bottom:2px; color:#991b1b;"><span>Kasbon Sblm</span><span>-${formatRp(sum.kasbonIn)}</span></div>` : ''}
                         <div style="display:flex; justify-content:space-between; font-weight:800; border-top:1px solid #0f172a; margin-top:4px; padding-top:3px;"><span>Diterima ABK</span><span>${formatRp(sum.abk)}</span></div>
+                        ${sum.kasbonOut > 0 ? `<div style="display:flex; justify-content:space-between; font-size:6.8pt; color:#991b1b; margin-top:2px;"><span>Kasbon Terbawa</span><span>${formatRp(sum.kasbonOut)}</span></div>` : ''}
                     </div>
                     <div style="border:1px solid #94a3b8; background:#ffffff; border-radius:4px; padding:8px 10px;">
                         <div style="font-weight:700; border-bottom:1px solid #94a3b8; padding-bottom:3px; margin-bottom:4px;">Dana Maintenance (${db.settings.maintPct}%)</div>
